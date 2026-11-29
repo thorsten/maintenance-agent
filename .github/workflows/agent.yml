@@ -10,6 +10,14 @@ on:
         description: 'Only show what would happen, do not push or comment'
         type: boolean
         default: false
+      list_only:
+        description: 'Only list the PRs that would be processed, do not start the agent'
+        type: boolean
+        default: false
+      only_pr:
+        description: 'Process only this PR: "owner/repo#123" or the PR URL'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -44,8 +52,20 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           MAX_PRS: ${{ vars.MAINT_MAX_PRS || '5' }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          LIST_ONLY: ${{ inputs.list_only && '1' || '0' }}
+          ONLY_PR: ${{ inputs.only_pr }}
         run: |
+          # The container runs as another user, so the directory is world-writable.
+          mkdir -p "$RUNNER_TEMP/summary" && chmod 777 "$RUNNER_TEMP/summary"
           docker run --rm \
+            -v "$RUNNER_TEMP/summary:/summary" -e SUMMARY_FILE=/summary/summary.md \
             -e PLATFORM -e GITHUB_TOKEN -e GITHUB_OWNER \
-            -e ANTHROPIC_API_KEY -e MAX_PRS -e DRY_RUN \
+            -e ANTHROPIC_API_KEY -e MAX_PRS -e DRY_RUN -e LIST_ONLY -e ONLY_PR \
             maintenance-agent
+
+      - name: Summary
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/summary/summary.md" ]]; then
+            cat "$RUNNER_TEMP/summary/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          fi

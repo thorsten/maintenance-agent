@@ -11,6 +11,8 @@ With Renovate, the maintained repos do not need a file of their own. Dependabot 
 3. Per PR: clone, start Claude Code headless with `prompts/maintain.md`. The agent rebases, regenerates lockfiles, adapts code and runs the checks that the repo's CI prescribes.
 4. The orchestrator pushes the agent's commits and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push.
 
+Every run ends with a summary table (PR, outcome, turns, cost) in the log; on GitHub it also appears as the job summary. `ONLY_PR` targets a single PR, for example via the inputs of a manual workflow run. It does not override the other rules: a PR with the label `needs-human` or without conflict and red CI is still skipped.
+
 There is at most one agent run per PR: if the last commit is already from the agent and CI is still red, the PR is only labelled.
 
 ## Layout
@@ -53,6 +55,9 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `REPORT_LANGUAGE` | `English` | Language of the PR comment |
 | `ALLOWED_TOOLS` | `Read,Edit,Write,Glob,Grep,Bash,WebFetch` | The agent's tools |
 | `DRY_RUN` | `0` | `1`: do not push, comment or label |
+| `LIST_ONLY` | `0` | `1`: only list what would be processed. No clone, no agent run, no cost |
+| `ONLY_PR` | – | Process only this PR, given by its id (`owner/repo#123`, GitLab and Azure: `group/project!123`) or its URL |
+| `SUMMARY_FILE` | – | File the Markdown summary of the run (PR, outcome, turns, cost) is appended to |
 | `AGENT_NAME`, `AGENT_EMAIL` | `maintenance-agent`, `…@noreply.invalid` | Commit identity |
 
 Model access: `ANTHROPIC_API_KEY`, or pass the usual Claude Code variables for Bedrock, Vertex or Foundry through to the container. Platform-specific variables are listed at the top of the respective adapter file.
@@ -90,7 +95,10 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 ```bash
 bash tests/smoke.sh
 
-# Real dry run against GitHub
+# Free preview against GitHub: which PRs would be processed?
+PLATFORM=github GITHUB_TOKEN=… GITHUB_OWNER=… LIST_ONLY=1 bin/run.sh
+
+# Real dry run against GitHub (starts the agent and costs money, but writes nothing)
 PLATFORM=github GITHUB_TOKEN=… GITHUB_OWNER=… ANTHROPIC_API_KEY=… DRY_RUN=1 MAX_PRS=1 bin/run.sh
 ```
 

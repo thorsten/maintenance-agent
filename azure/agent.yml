@@ -1,4 +1,5 @@
 # Pipeline variables (secret): MAINT_AZURE_PAT, ANTHROPIC_API_KEY.
+# Optional pipeline variables for a manual run: DRY_RUN, LIST_ONLY, ONLY_PR.
 trigger: none
 
 schedules:
@@ -19,6 +20,7 @@ steps:
       docker run --rm \
         -e PLATFORM -e AZURE_DEVOPS_URL -e AZURE_DEVOPS_PAT \
         -e ANTHROPIC_API_KEY -e MAX_PRS \
+        -e DRY_RUN -e LIST_ONLY -e ONLY_PR \
         maintenance-agent
     displayName: Agent
     timeoutInMinutes: 120

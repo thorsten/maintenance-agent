@@ -50,6 +50,7 @@ cand() { # number branch ci_failed labels
 mkdir -p "$T/bin" "$T/out"
 cat >"$T/bin/claude" <<'STUB'
 #!/usr/bin/env bash
+echo call >>"$STUB_CALLS"
 # Must not see any platform tokens.
 if [[ -n "${GITHUB_TOKEN:-}${GITLAB_TOKEN:-}${AZURE_DEVOPS_PAT:-}" ]]; then
   echo "token visible in the agent process" >&2; exit 97
@@ -66,15 +67,34 @@ STUB
 chmod +x "$T/bin/claude"
 
 # --- Run ---------------------------------------------------------------------
-PATH="$T/bin:$PATH" \
-PLATFORM=mock ADAPTER_FILE="$ROOT/tests/mock-adapter.sh" \
-MOCK_CANDIDATES="$T/candidates.jsonl" MOCK_OUT="$T/out" \
-WORKDIR="$T/work" GITHUB_TOKEN=secret \
-  "$ROOT/bin/run.sh"
-
-# --- Expectations ------------------------------------------------------------
+export STUB_CALLS="$T/claude-calls"
+run() { # extra variables are passed in the environment of the caller
+  PATH="$T/bin:$PATH" \
+  PLATFORM=mock ADAPTER_FILE="$ROOT/tests/mock-adapter.sh" \
+  MOCK_CANDIDATES="$T/candidates.jsonl" \
+  WORKDIR="$T/work" GITHUB_TOKEN=secret \
+    "$ROOT/bin/run.sh"
+}
 g() { git -C "$T/origin.git" "$@"; }
 
+# LIST_ONLY: lists the candidates, starts no agent, writes nothing outside.
+mkdir -p "$T/out-list"
+MOCK_OUT="$T/out-list" LIST_ONLY=1 MAX_PRS=3 SUMMARY_FILE="$T/list.md" run
+[[ ! -e "$STUB_CALLS" ]] || fail "LIST_ONLY: agent was started"
+[[ -z "$(ls -A "$T/out-list")" ]] || fail "LIST_ONLY: comment or label written"
+[[ "$(g log -1 --format=%s renovate/ok)" == "chore(deps): update dep to v2" ]] || fail "LIST_ONLY: push happened"
+grep -q "list only" "$T/list.md" || fail "LIST_ONLY: summary title"
+grep -q "mock#1.*would process: CI failed" "$T/list.md" || fail "LIST_ONLY: PR 1 not listed"
+grep -q "mock#4.*nothing to do" "$T/list.md" || fail "LIST_ONLY: PR 4 not listed as green"
+grep -q "mock#5.*skipped (label needs-human)" "$T/list.md" || fail "LIST_ONLY: PR 5 not listed as skipped"
+grep -q "mock#6.*deferred (limit of 3 PRs)" "$T/list.md" || fail "LIST_ONLY: PR 6 not listed as deferred"
+grep -q "mock#7" "$T/list.md" && fail "LIST_ONLY: branch outside BRANCH_PREFIX listed"
+grep -q "Total cost" "$T/list.md" && fail "LIST_ONLY: cost line without an agent run"
+
+# Full run.
+MOCK_OUT="$T/out" SUMMARY_FILE="$T/summary.md" run
+
+# --- Expectations ------------------------------------------------------------
 [[ "$(g log -1 --format=%s renovate/ok)" == "fix: adapt to dep v2" ]] || fail "PR 1: commit not pushed"
 [[ "$(g log -1 --format=%ae renovate/ok)" == "maintenance-agent@noreply.invalid" ]] || fail "PR 1: wrong author"
 grep -q "changes pushed" "$T/out/comment-1.md" || fail "PR 1: comment missing"
@@ -96,5 +116,22 @@ grep -q "changes pushed" "$T/out/comment-6.md" || fail "PR 6: comment missing"
 
 [[ ! -e "$T/out/comment-7.md" ]] || fail "PR 7: branch outside BRANCH_PREFIX was touched"
 [[ "$(g log -1 --format=%s feature/red)" == "chore(deps): update dep to v2" ]] || fail "PR 7: unexpected push"
+
+grep -q "mock#1.*| pushed | 7 | 0.42 |" "$T/summary.md" || fail "summary: PR 1 row"
+grep -Eq "mock#2.*\| needs-human \| 3 \| 0\.10? \|" "$T/summary.md" || fail "summary: PR 2 row"
+grep -q "mock#3.*| needs-human (no second attempt) | - | - |" "$T/summary.md" || fail "summary: PR 3 row"
+grep -q "mock#4" "$T/summary.md" && fail "summary: green PR listed"
+grep -q "Total cost: 0.94 USD" "$T/summary.md" || fail "summary: total cost"
+
+# ONLY_PR: only the named PR is processed, by id or by URL.
+mkdir -p "$T/out-only" "$T/out-url" "$T/out-none"
+MOCK_OUT="$T/out-only" ONLY_PR="mock#2" run
+[[ "$(ls "$T/out-only")" == $'comment-2.md\nlabel-2' ]] || fail "ONLY_PR: other PRs were touched"
+MOCK_OUT="$T/out-url" ONLY_PR="https://example.invalid/2" run
+[[ -e "$T/out-url/comment-2.md" ]] || fail "ONLY_PR: URL not matched"
+if MOCK_OUT="$T/out-none" ONLY_PR="mock#99" run 2>/dev/null; then
+  fail "ONLY_PR: unknown PR did not fail"
+fi
+[[ -z "$(ls -A "$T/out-none")" ]] || fail "ONLY_PR: unknown PR wrote something"
 
 echo "Smoke test passed"
