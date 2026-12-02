@@ -22,7 +22,7 @@ Options (each one overrides the environment variable in brackets):
   --platform NAME    github, gitlab or azure [PLATFORM]
   --list             only list what would be processed, free of charge [LIST_ONLY=1]
   --dry-run          run the agent, but do not push, comment or label [DRY_RUN=1]
-  --pr ID|URL        process only this PR, e.g. owner/repo#123 [ONLY_PR]
+  --pr ID|URL        process only this PR, quote it: 'owner/repo#123' [ONLY_PR]
   --max-prs N        upper limit of PRs per run [MAX_PRS]
   --env-file FILE    file with KEY=VALUE lines, default: .env next to bin/ [ENV_FILE]
   --doctor           check programs, variables and platform access, change nothing [DOCTOR=1]
@@ -38,7 +38,7 @@ them and the header of adapters/<platform>.sh for the platform variables.
 Examples:
   bin/run.sh --doctor
   bin/run.sh --list
-  bin/run.sh --dry-run --pr owner/repo#123
+  bin/run.sh --dry-run --pr 'owner/repo#123'
 EOF
 }
 
