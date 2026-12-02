@@ -10,7 +10,7 @@ With Renovate, the maintained repos do not need a file of their own. Dependabot 
 
 1. **Renovate** runs at night, uses `autodiscover` to find all repos the token has access to, and opens update PRs. It merges patches and dev dependencies itself when CI is green.
 2. **The agent** runs a few hours later. `bin/run.sh` uses the platform adapter to fetch all open PRs whose branch starts with `renovate/` or `dependabot/` and that have a conflict or a red CI.
-3. Per PR: clone, start Claude Code headless with `prompts/maintain.md`. The agent rebases, regenerates lockfiles, adapts code and runs the checks that the repo's CI prescribes.
+3. Per PR: clone, fetch the output of the failed CI jobs, start Claude Code headless with `prompts/maintain.md`. The agent rebases, regenerates lockfiles, adapts code and runs the checks that the repo's CI prescribes.
 4. The orchestrator pushes the agent's commits and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push. Every PR the agent worked on gets the label `maintenance-agent`.
 
 Every run ends with a summary table (PR, outcome, turns, cost) in the log; on GitHub it also appears as the job summary. `ONLY_PR` targets a single PR, for example via the inputs of a manual workflow run. It does not override the other rules: a PR with the label `needs-human` or without conflict and red CI is still skipped.
@@ -36,7 +36,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 ## Setup
 
 **GitHub**
-- Create a GitHub App (repository permissions: Contents, Pull requests, Issues, Workflows each Read & Write; Checks and Commit statuses Read) and install it on the desired repos.
+- Create a GitHub App (repository permissions: Contents, Pull requests, Issues, Workflows each Read & Write; Actions, Checks and Commit statuses Read) and install it on the desired repos.
 - In this repo: variable `MAINT_APP_CLIENT_ID` (the Client ID of the app, not the App ID), secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`.
 
 **GitLab**
@@ -44,7 +44,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 - Two pipeline schedules with `TASK=renovate` and `TASK=agent`.
 
 **Azure DevOps**
-- Service account with a PAT (Code: Read & Write, Pull Request Threads: Read & Write) as the secret variable `MAINT_AZURE_PAT`, plus `ANTHROPIC_API_KEY`.
+- Service account with a PAT (Code: Read & Write, Pull Request Threads: Read & Write, Build: Read) as the secret variable `MAINT_AZURE_PAT`, plus `ANTHROPIC_API_KEY`.
 - Create one pipeline each from `azure/renovate.yml` and `azure/agent.yml`.
 
 Everywhere: the account gets no merge permission on protected branches, and branch protection enforces a review.
@@ -57,6 +57,7 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `BRANCH_PREFIX` | `renovate/,dependabot/` | Comma-separated branch prefixes of the PRs the agent touches |
 | `MAX_PRS` | `5` | Upper limit per run |
 | `MAX_TURNS` | `80` | Upper limit per agent run |
+| `CI_LOG_LINES` | `150` | Lines of log per failed CI job that are handed to the agent. `0`: none |
 | `NEEDS_HUMAN_LABEL` | `needs-human` | Label for the handover |
 | `AGENT_LABEL` | `maintenance-agent` | Label for every PR the agent worked on. Empty: no label |
 | `REPORT_LANGUAGE` | `English` | Language of the PR comment |
@@ -70,6 +71,8 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `AGENT_NAME`, `AGENT_EMAIL` | `maintenance-agent`, `…@noreply.invalid` | Commit identity |
 
 `MAX_PRS` has to be a number.
+
+**CI output.** The agent has no access to the platform, so the orchestrator fetches what the failed CI jobs printed and adds it to the task: at most three failed jobs per PR, `CI_LOG_LINES` lines each, ending at the last error line. This needs read access to the logs: `Actions: Read` for the GitHub App, `Build: Read` for the Azure PAT; on GitLab the `api` scope covers it. Without it the agent gets the names of the failed checks at most and has to find the failure by running the checks itself.
 
 Model access: `ANTHROPIC_API_KEY`, or pass the usual Claude Code variables for Bedrock, Vertex or Foundry through to the container. Platform-specific variables are listed at the top of the respective adapter file.
 

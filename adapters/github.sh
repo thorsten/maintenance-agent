@@ -2,7 +2,9 @@
 # GitHub adapter (github.com and Enterprise Server).
 #
 # Variables:
-#   GITHUB_TOKEN         GitHub App token (recommended) or PAT
+#   GITHUB_TOKEN         GitHub App token (recommended) or PAT. "Actions: Read" is needed
+#                        for the logs of failed jobs; without it the agent only gets the
+#                        names and annotations of the failed checks.
 #   GITHUB_OWNER         user or organisation whose repos are searched
 #   GITHUB_SEARCH_SCOPE  optional, instead of GITHUB_OWNER, e.g. "repo:a/b repo:a/c"
 #   GITHUB_API           optional, default https://api.github.com
@@ -55,6 +57,31 @@ adapter_list() {
         labels: [.labels.nodes[].name],
         number: .number
       }' <<<"$resp"
+}
+
+adapter_ci_log() {
+  local pr="$1" sha="$2" lines="$3" repo runs run id name log
+  repo="$(jq -r '.repo' <<<"$pr")"
+  # The same job often fails twice, for the push and for the pull_request event.
+  runs="$(_gh "$GITHUB_API/repos/$repo/commits/$sha/check-runs?per_page=100" \
+          | jq -c '[.check_runs[] | select(.conclusion | IN("failure", "timed_out"))]
+                   | unique_by(.name) | .[:3][] | {id, name, app: .app.slug}')"
+  while IFS= read -r run; do
+    [[ -n "$run" ]] || continue
+    id="$(jq -r '.id' <<<"$run")"
+    name="$(jq -r '.name' <<<"$run")"
+    printf 'Failed check: %s\n' "$name"
+    # For GitHub Actions the id of the check run is the id of the job.
+    if [[ "$(jq -r '.app' <<<"$run")" == "github-actions" ]] \
+       && log="$(_gh -L "$GITHUB_API/repos/$repo/actions/jobs/$id/logs" 2>/dev/null)"; then
+      log_excerpt "$lines" '##[[]error[]]' <<<"$log"
+    else
+      printf '(job log not available, annotations only)\n'
+      _gh "$GITHUB_API/repos/$repo/check-runs/$id/annotations" \
+        | jq -r '.[:20][] | "\(.path):\(.start_line): \(.message)"' || true
+    fi
+    printf '\n'
+  done <<<"$runs"
 }
 
 adapter_comment() {

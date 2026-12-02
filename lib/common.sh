@@ -61,6 +61,27 @@ branch_prefixes_json() {
 # shellcheck disable=SC2034
 JQ_HAS_PREFIX='def has_prefix($ps): . as $b | any($ps[]; . as $x | $b | startswith($x));'
 
+# log_excerpt <lines> [marker]: reads a CI log on stdin and prints its last <lines> lines.
+# With a marker (awk regex) the excerpt ends at the last line matching it: after the error,
+# CI logs go on with clean-up steps that say nothing about the failure. Leading timestamps
+# and colour codes are removed.
+log_excerpt() {
+  local lines="$1" marker="${2:-}"
+  awk -v n="$lines" -v marker="$marker" '
+    {
+      gsub(/\033\[[0-9;]*[A-Za-z]/, "")
+      sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]+Z /, "")
+      line[NR] = $0
+      if (marker != "" && $0 ~ marker) last = NR
+    }
+    END {
+      if (!last) last = NR
+      start = last - n + 1
+      if (start < 1) start = 1
+      for (i = start; i <= last; i++) print line[i]
+    }'
+}
+
 # Call git with an auth header. This keeps the token out of .git/config and
 # out of the remote URL, so the agent cannot find it in the working directory.
 git_auth() {

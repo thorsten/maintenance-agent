@@ -52,6 +52,27 @@ adapter_list() {
   done <<<"$mrs"
 }
 
+adapter_ci_log() {
+  local pr="$1" lines="$3" pid iid pipeline jobs job id log
+  pid="$(jq -r '.project_id' <<<"$pr")"
+  iid="$(jq -r '.iid' <<<"$pr")"
+  pipeline="$(_gl "$_GL_API/projects/$pid/merge_requests/$iid" | jq -r '.head_pipeline.id // empty')"
+  [[ -n "$pipeline" ]] || return 0
+  jobs="$(_gl "$_GL_API/projects/$pid/pipelines/$pipeline/jobs?scope%5B%5D=failed&per_page=20" \
+          | jq -c '.[:3][] | {id, name, stage}')"
+  while IFS= read -r job; do
+    [[ -n "$job" ]] || continue
+    id="$(jq -r '.id' <<<"$job")"
+    printf 'Failed job: %s (stage %s)\n' "$(jq -r '.name' <<<"$job")" "$(jq -r '.stage' <<<"$job")"
+    if log="$(_gl "$_GL_API/projects/$pid/jobs/$id/trace" 2>/dev/null)"; then
+      tr -d '\r' <<<"$log" | log_excerpt "$lines"
+    else
+      printf '(job log not available)\n'
+    fi
+    printf '\n'
+  done <<<"$jobs"
+}
+
 adapter_comment() {
   local pr="$1" file="$2" pid iid
   pid="$(jq -r '.project_id' <<<"$pr")"

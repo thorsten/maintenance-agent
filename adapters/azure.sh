@@ -2,7 +2,9 @@
 # Azure DevOps adapter (Services and Server).
 #
 # Variables:
-#   AZURE_DEVOPS_PAT      PAT of a service account (Code: Read & Write, PR Threads: Read & Write)
+#   AZURE_DEVOPS_PAT      PAT of a service account (Code: Read & Write, PR Threads: Read & Write).
+#                         "Build: Read" is needed for the logs of failed builds; without it
+#                         the agent works without them.
 #   AZURE_DEVOPS_ORG      organisation, or instead:
 #   AZURE_DEVOPS_URL      full collection URL, e.g. https://dev.azure.com/my-org
 #   AZURE_DEVOPS_PROJECT  optional, restrict to one project
@@ -77,6 +79,34 @@ _az_pr_url() {
     "$(jq -r '.project_id' <<<"$pr")" \
     "$(jq -r '.repo_id' <<<"$pr")" \
     "$(jq -r '.pr_id' <<<"$pr")"
+}
+
+adapter_ci_log() {
+  local pr="$1" lines="$3" proj_id id builds build tasks task log
+  proj_id="$(jq -r '.project_id' <<<"$pr")"
+  id="$(jq -r '.pr_id' <<<"$pr")"
+  builds="$(_az "$AZURE_DEVOPS_URL/$proj_id/_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/$proj_id/$id&api-version=7.1-preview.1" \
+            | jq -r '[.value[]?
+                      | select((.configuration.type.displayName // "") == "Build")
+                      | select(.status == "rejected")
+                      | .context.buildId // empty] | unique | .[:2][]')"
+  while IFS= read -r build; do
+    [[ -n "$build" ]] || continue
+    tasks="$(_az "$AZURE_DEVOPS_URL/$proj_id/_apis/build/builds/$build/timeline?$_AZ_V" \
+             | jq -c '[.records[] | select(.type == "Task" and .result == "failed" and .log.id != null)]
+                      | .[:3][] | {name, log: .log.id}')"
+    while IFS= read -r task; do
+      [[ -n "$task" ]] || continue
+      printf 'Failed task: %s (build %s)\n' "$(jq -r '.name' <<<"$task")" "$build"
+      if log="$(_az -H "Accept: text/plain" \
+                  "$AZURE_DEVOPS_URL/$proj_id/_apis/build/builds/$build/logs/$(jq -r '.log' <<<"$task")?$_AZ_V" 2>/dev/null)"; then
+        tr -d '\r' <<<"$log" | log_excerpt "$lines" '##[[]error[]]'
+      else
+        printf '(task log not available)\n'
+      fi
+      printf '\n'
+    done <<<"$tasks"
+  done <<<"$builds"
 }
 
 adapter_comment() {

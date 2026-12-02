@@ -20,7 +20,7 @@ Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`. Every be
 ## Architecture in brief
 
 - `bin/run.sh` is platform-neutral and knows no API. Everything platform-specific lives in `adapters/<platform>.sh`.
-- `lib/common.sh` contains the shared helpers (`log`, `die`, `require_env`, `require_cmd`, `load_env_file`, `git_auth`, `basic_auth`, `urlencode`, `branch_prefixes_json`).
+- `lib/common.sh` contains the shared helpers (`log`, `die`, `require_env`, `require_cmd`, `load_env_file`, `git_auth`, `basic_auth`, `urlencode`, `log_excerpt`, `branch_prefixes_json`).
 - The pipelines (`.github/workflows/`, `.gitlab-ci.yml`, `azure/`) only build the image and call `bin/run.sh` or Renovate. Logic does not belong there.
 
 - `site/` is the project website (GitHub Pages, deployed by `.github/workflows/pages.yml`). Plain HTML, CSS and JavaScript without a build step, no inline styles or scripts and no external resources: the content security policy in the pages forbids them. If a change alters what the site describes (options, flow, guarantees), update the site too.
@@ -34,6 +34,7 @@ An adapter is sourced and defines exactly these functions:
 | `adapter_check_env` | Check required variables (`require_env`) |
 | `adapter_git_basic` | Base64 value for git's `Authorization: Basic` header |
 | `adapter_list` | Open PRs matching `BRANCH_PREFIX` as JSON Lines on stdout |
+| `adapter_ci_log <pr-json> <sha> <lines>` | Names of the failed CI jobs of the head commit and up to `<lines>` log lines each, as plain text on stdout. May print nothing or fail: the orchestrator then goes on without it |
 | `adapter_comment <pr-json> <file>` | Post the file as a comment on the PR |
 | `adapter_label <pr-json> <label>` | Set a label |
 
@@ -71,6 +72,7 @@ These properties are intentional. Do not weaken them, not even "temporarily":
 
 - The agent never pushes or merges. Only the orchestrator pushes, only with `--force-with-lease` against the cloned state, only to the PR's source branch.
 - Platform tokens never end up in remote URLs, `.git/config`, logs or the environment of the `claude` process. Git auth goes exclusively through `git_auth`. A new token variable belongs in `SECRET_VARS` in `bin/run.sh` right away.
+- The agent gets no platform access. What it needs from the platform (the output of failed CI jobs) is fetched by the orchestrator through `adapter_ci_log` and handed over as text, marked as data.
 - At most one agent run per PR (detected via `AGENT_EMAIL` on the last commit), after that `needs-human`.
 - `DRY_RUN=1` must not write anything to the outside: no push, no comment, no label. Every new writing call has to respect this.
 - The first line `STATUS: fixed` / `STATUS: needs-human` of the agent report is parsed by `bin/run.sh`. If you change the format in `prompts/maintain.md`, change the parser too.
