@@ -27,6 +27,14 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 RUN npm install -g corepack @anthropic-ai/claude-code \
  && corepack enable
 
+# System libraries for headless browsers. End-to-end tests (Playwright and the like) need
+# them, and the agent cannot install them at runtime because it is not root. The browsers
+# themselves are installed by the project's own tooling. Several browsers are separated by
+# spaces, e.g. "chromium firefox webkit".
+ARG PLAYWRIGHT_BROWSERS=chromium
+RUN npx --yes playwright@latest install-deps ${PLAYWRIGHT_BROWSERS} \
+ && rm -rf /var/lib/apt/lists/* /root/.npm
+
 COPY --chown=node:node . /opt/maintenance-agent
 
 # Do not run as root: fewer privileges for the agent.
