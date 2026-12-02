@@ -292,7 +292,13 @@ process_pr() {
 
   log "$id: starting agent (max. $MAX_TURNS turns)"
   local out rc=0
-  out="$(cd "$repo_dir" && env "${unset_args[@]}" claude -p "$prompt" \
+  # The identity is also set in the environment: GIT_AUTHOR_* and GIT_COMMITTER_* from the
+  # pipeline would otherwise win over the repo config, and the agent's commits would no
+  # longer be recognised by AGENT_EMAIL.
+  out="$(cd "$repo_dir" && env "${unset_args[@]}" \
+          GIT_AUTHOR_NAME="$AGENT_NAME" GIT_AUTHOR_EMAIL="$AGENT_EMAIL" \
+          GIT_COMMITTER_NAME="$AGENT_NAME" GIT_COMMITTER_EMAIL="$AGENT_EMAIL" \
+          claude -p "$prompt" \
           --max-turns "$MAX_TURNS" \
           --permission-mode acceptEdits \
           --allowedTools "$ALLOWED_TOOLS" \

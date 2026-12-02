@@ -9,6 +9,9 @@ trap 'rm -rf "$T"' EXIT
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
+# An identity from the environment of the developer would override the ones the test sets up.
+unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+
 # --- Test repository with the update branches --------------------------------
 git init --quiet --bare -b main "$T/origin.git"
 git clone --quiet "$T/origin.git" "$T/seed" 2>/dev/null
@@ -92,12 +95,16 @@ grep -q "mock#6.*deferred (limit of 3 PRs)" "$T/list.md" || fail "LIST_ONLY: PR 
 grep -q "mock#7" "$T/list.md" && fail "LIST_ONLY: branch outside BRANCH_PREFIX listed"
 grep -q "Total cost" "$T/list.md" && fail "LIST_ONLY: cost line without an agent run"
 
-# Full run.
+# Full run. A git identity in the environment of the pipeline must not end up on the
+# agent's commits: the rule "one agent run per PR" recognises them by AGENT_EMAIL.
+GIT_AUTHOR_NAME=dev GIT_AUTHOR_EMAIL=dev@example.com \
+GIT_COMMITTER_NAME=dev GIT_COMMITTER_EMAIL=dev@example.com \
 MOCK_OUT="$T/out" SUMMARY_FILE="$T/summary.md" run
 
 # --- Expectations ------------------------------------------------------------
 [[ "$(g log -1 --format=%s renovate/ok)" == "fix: adapt to dep v2" ]] || fail "PR 1: commit not pushed"
 [[ "$(g log -1 --format=%ae renovate/ok)" == "maintenance-agent@noreply.invalid" ]] || fail "PR 1: wrong author"
+[[ "$(g log -1 --format=%ce renovate/ok)" == "maintenance-agent@noreply.invalid" ]] || fail "PR 1: wrong committer"
 grep -q "changes pushed" "$T/out/comment-1.md" || fail "PR 1: comment missing"
 grep -q "STATUS:" "$T/out/comment-1.md" && fail "PR 1: STATUS line in the comment"
 [[ ! -e "$T/out/label-1" ]] || fail "PR 1: unexpected label"
