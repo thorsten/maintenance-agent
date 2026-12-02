@@ -330,7 +330,8 @@ process_pr() {
 
   local result status cost turns
   result="$(jq -r '.result // empty' <<<"$out" 2>/dev/null || true)"
-  cost="$(jq -r '.total_cost_usd // empty' <<<"$out" 2>/dev/null || true)"
+  # Rounded to cents: the CLI reports values like 0.22805679999999998.
+  cost="$(jq -r '.total_cost_usd // empty | . * 100 | round / 100' <<<"$out" 2>/dev/null || true)"
   turns="$(jq -r '.num_turns // empty' <<<"$out" 2>/dev/null || true)"
   status="$(printf '%s\n' "$result" | sed -n 's/^STATUS:[[:space:]]*\([a-z-]*\).*/\1/p' | head -n1)"
 

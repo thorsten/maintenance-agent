@@ -65,7 +65,7 @@ if [[ "$branch" == "renovate/ok" || "$branch" == dependabot/* ]]; then
   git add adapted.txt && git commit --quiet -m "fix: adapt to dep v2"
   jq -n '{result:"STATUS: fixed\n\n**Update:** dep 1.0.0 -> 2.0.0",total_cost_usd:0.42,num_turns:7}'
 else
-  jq -n '{result:"STATUS: needs-human\n\n**Please look at:** unclear",total_cost_usd:0.10,num_turns:3}'
+  jq -n '{result:"STATUS: needs-human\n\n**Please look at:** unclear",total_cost_usd:0.10499999999999998,num_turns:3}'
 fi
 STUB
 chmod +x "$T/bin/claude"
@@ -145,7 +145,8 @@ status "$T/out/comment-3.md" | jq -e '.result == "needs-attention" and (has("cos
 [[ "$(cat "$T/out/label-1")" == "maintenance-agent" ]] || fail "PR 1: labels"
 
 grep -q "mock#1.*| pushed | 7 | 0.42 |" "$T/summary.md" || fail "summary: PR 1 row"
-grep -Eq "mock#2.*\| needs-human \| 3 \| 0\.10? \|" "$T/summary.md" || fail "summary: PR 2 row"
+grep -q "mock#2.*| needs-human | 3 | 0.1 |" "$T/summary.md" || fail "summary: PR 2 cost not rounded"
+grep -q "Cost: 0.1 USD" "$T/out/comment-2.md" || fail "PR 2: cost in the comment not rounded"
 grep -q "mock#3.*| needs-human (no second attempt) | - | - |" "$T/summary.md" || fail "summary: PR 3 row"
 grep -q "mock#4" "$T/summary.md" && fail "summary: green PR listed"
 grep -q "Total cost: 0.94 USD" "$T/summary.md" || fail "summary: total cost"
