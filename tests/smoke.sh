@@ -68,12 +68,13 @@ chmod +x "$T/bin/claude"
 
 # --- Run ---------------------------------------------------------------------
 export STUB_CALLS="$T/claude-calls"
-run() { # extra variables are passed in the environment of the caller
+run() { # extra variables are passed in the environment of the caller, options as arguments
+  # ENV_FILE is empty by default, so a real .env of the developer is not loaded.
   PATH="$T/bin:$PATH" \
   PLATFORM=mock ADAPTER_FILE="$ROOT/tests/mock-adapter.sh" \
   MOCK_CANDIDATES="$T/candidates.jsonl" \
-  WORKDIR="$T/work" GITHUB_TOKEN=secret \
-    "$ROOT/bin/run.sh"
+  WORKDIR="$T/work" GITHUB_TOKEN=secret ENV_FILE="${ENV_FILE-}" \
+    "$ROOT/bin/run.sh" "$@"
 }
 g() { git -C "$T/origin.git" "$@"; }
 
@@ -133,5 +134,91 @@ if MOCK_OUT="$T/out-none" ONLY_PR="mock#99" run 2>/dev/null; then
   fail "ONLY_PR: unknown PR did not fail"
 fi
 [[ -z "$(ls -A "$T/out-none")" ]] || fail "ONLY_PR: unknown PR wrote something"
+
+# --- Command line options ----------------------------------------------------
+calls() { wc -l <"$STUB_CALLS" | tr -d ' '; }
+no_push() { [[ "$(g log -1 --format=%s renovate/stuck)" == "chore(deps): update dep to v2" ]]; }
+
+"$ROOT/bin/run.sh" --help | grep -q "^Usage:" || fail "--help: no usage without PLATFORM"
+if run --nonsense 2>/dev/null; then fail "unknown option did not fail"; fi
+if run --pr 2>/dev/null; then fail "option without value did not fail"; fi
+if MOCK_OUT="$T/out-none" run --list --max-prs abc 2>/dev/null; then
+  fail "MAX_PRS: non-numeric value did not fail"
+fi
+
+# --list --pr --max-prs behave like LIST_ONLY, ONLY_PR and MAX_PRS.
+mkdir -p "$T/out-flags"
+before="$(calls)"
+MOCK_OUT="$T/out-flags" SUMMARY_FILE="$T/flags-list.md" run --list --pr "mock#2" --max-prs 1
+[[ "$(calls)" == "$before" ]] || fail "--list: agent was started"
+grep -q "list only" "$T/flags-list.md" || fail "--list: summary title"
+grep -q "mock#2.*would process" "$T/flags-list.md" || fail "--pr: PR 2 not listed"
+grep -q "mock#6" "$T/flags-list.md" && fail "--pr: other PR listed"
+
+# --dry-run starts the agent but writes nothing. An option wins over the environment.
+MOCK_OUT="$T/out-flags" ONLY_PR="mock#6" SUMMARY_FILE="$T/flags-dry.md" run --dry-run --pr="mock#2"
+[[ "$(calls)" == "$((before + 1))" ]] || fail "--dry-run: agent was not started exactly once"
+grep -q "(dry run)" "$T/flags-dry.md" || fail "--dry-run: summary title"
+grep -q "mock#2" "$T/flags-dry.md" || fail "--pr=: PR 2 not processed"
+[[ -z "$(ls -A "$T/out-flags")" ]] || fail "--dry-run: comment or label written"
+no_push || fail "--dry-run: push happened"
+
+# --- Env file ----------------------------------------------------------------
+cat >"$T/env" <<'ENV'
+# comment
+
+LIST_ONLY=1
+export ONLY_PR="mock#2"
+GITLAB_TOKEN='from-env-file'
+ENV
+mkdir -p "$T/out-env"
+before="$(calls)"
+MOCK_OUT="$T/out-env" ENV_FILE="$T/env" SUMMARY_FILE="$T/env-file.md" run
+[[ "$(calls)" == "$before" ]] || fail "env file: LIST_ONLY not applied"
+grep -q "mock#2.*would process" "$T/env-file.md" || fail "env file: quoted ONLY_PR not applied"
+grep -q "mock#6" "$T/env-file.md" && fail "env file: ONLY_PR not applied"
+
+# Precedence: option, then environment, then env file.
+MOCK_OUT="$T/out-env" ONLY_PR="mock#6" SUMMARY_FILE="$T/env-env.md" run --env-file "$T/env"
+grep -q "mock#6.*would process" "$T/env-env.md" || fail "env file: environment did not win"
+MOCK_OUT="$T/out-env" ONLY_PR="mock#6" SUMMARY_FILE="$T/env-flag.md" run --env-file "$T/env" --pr "mock#1"
+grep -q "mock#1" "$T/env-flag.md" || fail "env file: option did not win"
+
+# A token from the env file must not reach the agent either (the stub exits with 97).
+MOCK_OUT="$T/out-env" LIST_ONLY=0 ENV_FILE="$T/env" run --dry-run 2>"$T/env-run.log"
+[[ "$(calls)" == "$((before + 1))" ]] || fail "env file: agent was not started"
+grep -q "exit code 97" "$T/env-run.log" && fail "env file: token visible in the agent process"
+[[ -z "$(ls -A "$T/out-env")" ]] || fail "env file: something was written"
+
+# A broken line fails without printing its content.
+printf 'TOKEN-WITH-DASH=hunter2\n' >"$T/env-bad"
+if MOCK_OUT="$T/out-env" ENV_FILE="$T/env-bad" run --list 2>"$T/env-bad.log"; then
+  fail "env file: broken line did not fail"
+fi
+grep -q "line 1" "$T/env-bad.log" || fail "env file: line number missing"
+grep -q "hunter2" "$T/env-bad.log" && fail "env file: line content was logged"
+if MOCK_OUT="$T/out-env" run --list --env-file "$T/missing" 2>/dev/null; then
+  fail "env file: missing file did not fail"
+fi
+
+# --- Doctor ------------------------------------------------------------------
+mkdir -p "$T/out-doctor"
+before="$(calls)"
+MOCK_OUT="$T/out-doctor" run --doctor 2>"$T/doctor.log" || fail "--doctor: failed on a working setup"
+grep -q "6 open PRs match" "$T/doctor.log" || fail "--doctor: PR count missing"
+grep -q "ok: git can read" "$T/doctor.log" || fail "--doctor: git access not checked"
+grep -q "no problems found" "$T/doctor.log" || fail "--doctor: verdict missing"
+[[ "$(calls)" == "$before" ]] || fail "--doctor: agent was started"
+[[ -z "$(ls -A "$T/out-doctor")" ]] || fail "--doctor: something was written"
+no_push || fail "--doctor: push happened"
+
+# Without MOCK_OUT the platform variables are incomplete; a missing prompt file is
+# reported in the same run.
+if PROMPT_FILE="$T/missing.md" run --doctor 2>"$T/doctor-bad.log"; then
+  fail "--doctor: incomplete setup did not fail"
+fi
+grep -q "missing variables: MOCK_OUT" "$T/doctor-bad.log" || fail "--doctor: missing variable not named"
+grep -q "PROBLEM: prompt file" "$T/doctor-bad.log" || fail "--doctor: stopped at the first problem"
+grep -q "2 problem(s) found" "$T/doctor-bad.log" || fail "--doctor: problem count"
 
 echo "Smoke test passed"

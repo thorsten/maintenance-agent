@@ -10,16 +10,84 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/common.sh
 source "$ROOT/lib/common.sh"
 
+usage() {
+  cat <<'EOF'
+Usage: bin/run.sh [options]
+
+Options (each one overrides the environment variable in brackets):
+  --platform NAME    github, gitlab or azure [PLATFORM]
+  --list             only list what would be processed, free of charge [LIST_ONLY=1]
+  --dry-run          run the agent, but do not push, comment or label [DRY_RUN=1]
+  --pr ID|URL        process only this PR, e.g. owner/repo#123 [ONLY_PR]
+  --max-prs N        upper limit of PRs per run [MAX_PRS]
+  --env-file FILE    file with KEY=VALUE lines, default: .env next to bin/ [ENV_FILE]
+  --doctor           check programs, variables and platform access, change nothing [DOCTOR=1]
+  -h, --help         show this help
+
+Precedence: option, then environment, then env file, then default.
+
+Further variables: BRANCH_PREFIX, MAX_TURNS, NEEDS_HUMAN_LABEL, REPORT_LANGUAGE,
+ALLOWED_TOOLS, SUMMARY_FILE, AGENT_NAME, AGENT_EMAIL. See the README for all of
+them and the header of adapters/<platform>.sh for the platform variables.
+
+Examples:
+  bin/run.sh --doctor
+  bin/run.sh --list
+  bin/run.sh --dry-run --pr owner/repo#123
+EOF
+}
+
+# Options are assigned before the env file is read, so they win over it.
+while (( $# > 0 )); do
+  arg="$1"
+  shift
+  if [[ "$arg" == --*=* ]]; then
+    set -- "${arg#*=}" "$@"
+    arg="${arg%%=*}"
+  fi
+  case "$arg" in
+    -h|--help) usage; exit 0 ;;
+    --list) LIST_ONLY=1 ;;
+    --dry-run) DRY_RUN=1 ;;
+    --doctor) DOCTOR=1 ;;
+    --platform|--pr|--max-prs|--env-file)
+      (( $# > 0 )) || die "option $arg needs a value"
+      case "$arg" in
+        --platform) PLATFORM="$1" ;;
+        --pr) ONLY_PR="$1" ;;
+        --max-prs) MAX_PRS="$1" ;;
+        --env-file) ENV_FILE="$1" ;;
+      esac
+      shift
+      ;;
+    *) die "unknown argument '$arg', see --help" ;;
+  esac
+done
+
+# File with KEY=VALUE lines for tokens and settings. Empty: load none. The default
+# file may be absent, an explicitly named one must exist.
+if [[ -n "${ENV_FILE+x}" ]]; then
+  [[ -z "$ENV_FILE" ]] || load_env_file "$ENV_FILE"
+elif [[ -f "$ROOT/.env" ]]; then
+  load_env_file "$ROOT/.env"
+fi
+
+# 1: only check the setup (programs, variables, platform access). Changes nothing.
+DOCTOR="${DOCTOR:-0}"
 PLATFORM="${PLATFORM:-}"
 ADAPTER_FILE="${ADAPTER_FILE:-$ROOT/adapters/$PLATFORM.sh}"
-[[ -f "$ADAPTER_FILE" ]] || die "PLATFORM must be github, gitlab or azure (is: '${PLATFORM}')"
-# shellcheck disable=SC1090
-source "$ADAPTER_FILE"
+if [[ -f "$ADAPTER_FILE" ]]; then
+  # shellcheck disable=SC1090
+  source "$ADAPTER_FILE"
+elif [[ "$DOCTOR" != "1" ]]; then
+  die "PLATFORM must be github, gitlab or azure (is: '${PLATFORM}')"
+fi
 
 # Comma-separated list of branch prefixes of the update PRs to look at.
 export BRANCH_PREFIX="${BRANCH_PREFIX:-renovate/,dependabot/}"
 [[ "$(branch_prefixes_json)" != "[]" ]] || die "BRANCH_PREFIX contains no prefix"
 MAX_PRS="${MAX_PRS:-5}"
+[[ "$MAX_PRS" =~ ^[0-9]+$ ]] || die "MAX_PRS must be a number (is: '${MAX_PRS}')"
 MAX_TURNS="${MAX_TURNS:-80}"
 NEEDS_HUMAN_LABEL="${NEEDS_HUMAN_LABEL:-needs-human}"
 AGENT_NAME="${AGENT_NAME:-maintenance-agent}"
@@ -38,6 +106,71 @@ WORKDIR="${WORKDIR:-${TMPDIR:-/tmp}/maintenance-agent}"
 
 # The agent process does not see these variables.
 SECRET_VARS=(GITHUB_TOKEN GITLAB_TOKEN AZURE_DEVOPS_PAT RENOVATE_TOKEN GITHUB_COM_TOKEN)
+
+# Checks the setup and reports every problem instead of stopping at the first.
+# Only reads: no clone, no agent run, no push, no comment, no label.
+doctor() {
+  local problems=0 c candidates count clone_url
+  for c in git curl jq claude; do
+    if command -v "$c" >/dev/null 2>&1; then
+      log "ok: program $c"
+    else
+      log "PROBLEM: program $c is missing"
+      problems=$((problems + 1))
+    fi
+  done
+
+  if [[ -r "$PROMPT_FILE" ]]; then
+    log "ok: prompt file $PROMPT_FILE"
+  else
+    log "PROBLEM: prompt file $PROMPT_FILE is not readable"
+    problems=$((problems + 1))
+  fi
+
+  if [[ -n "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}${CLAUDE_CODE_OAUTH_TOKEN:-}" \
+        || -n "${CLAUDE_CODE_USE_BEDROCK:-}${CLAUDE_CODE_USE_VERTEX:-}${CLAUDE_CODE_USE_FOUNDRY:-}" ]]; then
+    log "ok: model access is configured (not tested, a test call would cost money)"
+  else
+    log "WARNING: no model credentials in the environment, fine only if claude is logged in"
+  fi
+
+  if [[ ! -f "$ADAPTER_FILE" ]]; then
+    log "PROBLEM: PLATFORM must be github, gitlab or azure (is: '${PLATFORM}')"
+    problems=$((problems + 1))
+  elif ! ( adapter_check_env ); then
+    log "PROBLEM: platform variables for $PLATFORM are incomplete"
+    problems=$((problems + 1))
+  elif ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+    log "PROBLEM: platform access not checked, curl or jq is missing"
+  elif ! candidates="$(adapter_list)"; then
+    log "PROBLEM: listing the PRs on $PLATFORM failed (token, permissions or URL)"
+    problems=$((problems + 1))
+  else
+    count="$(jq -s 'length' <<<"$candidates")"
+    log "ok: $PLATFORM API answers, $count open PRs match $BRANCH_PREFIX"
+    clone_url="$(jq -rs '.[0].clone_url // empty' <<<"$candidates")"
+    if [[ -z "$clone_url" ]]; then
+      log "WARNING: git access not checked, there is no PR to try it on"
+    elif git_auth ls-remote --quiet --heads "$clone_url" >/dev/null; then
+      log "ok: git can read $clone_url"
+    else
+      log "PROBLEM: git cannot read $clone_url"
+      problems=$((problems + 1))
+    fi
+    log "Not checked: write access (push, comment, label). Try it with a real run on one PR."
+  fi
+
+  if (( problems > 0 )); then
+    log "Doctor: $problems problem(s) found"
+    return 1
+  fi
+  log "Doctor: no problems found"
+}
+
+if [[ "$DOCTOR" == "1" ]]; then
+  doctor || exit 1
+  exit 0
+fi
 
 require_cmd git curl jq
 [[ "$LIST_ONLY" == "1" ]] || require_cmd claude

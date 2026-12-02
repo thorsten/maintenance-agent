@@ -57,12 +57,35 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `DRY_RUN` | `0` | `1`: do not push, comment or label |
 | `LIST_ONLY` | `0` | `1`: only list what would be processed. No clone, no agent run, no cost |
 | `ONLY_PR` | – | Process only this PR, given by its id (`owner/repo#123`, GitLab and Azure: `group/project!123`) or its URL |
+| `DOCTOR` | `0` | `1`: only check programs, variables and platform access, see [Command line](#command-line) |
+| `ENV_FILE` | `.env` next to `bin/` | File with `KEY=VALUE` lines that is loaded at start. Empty: load none |
 | `SUMMARY_FILE` | – | File the Markdown summary of the run (PR, outcome, turns, cost) is appended to |
 | `AGENT_NAME`, `AGENT_EMAIL` | `maintenance-agent`, `…@noreply.invalid` | Commit identity |
+
+`MAX_PRS` has to be a number.
 
 Model access: `ANTHROPIC_API_KEY`, or pass the usual Claude Code variables for Bedrock, Vertex or Foundry through to the container. Platform-specific variables are listed at the top of the respective adapter file.
 
 Repo specifics belong in a `CLAUDE.md` in the respective repo. The agent reads it but does not need it.
+
+## Command line
+
+The most common settings are also available as options of `bin/run.sh`, and of the image, whose entrypoint it is:
+
+| Option | Same as |
+|---|---|
+| `--platform NAME` | `PLATFORM` |
+| `--list` | `LIST_ONLY=1` |
+| `--dry-run` | `DRY_RUN=1` |
+| `--pr ID\|URL` | `ONLY_PR` |
+| `--max-prs N` | `MAX_PRS` |
+| `--env-file FILE` | `ENV_FILE` |
+| `--doctor` | `DOCTOR=1` |
+| `-h`, `--help` | – |
+
+**Env file.** Copy `.env.example` to `.env` and fill in the tokens; `bin/run.sh` loads the file at start. Precedence: option, then environment, then env file, then default. The file is parsed, not executed: `KEY=VALUE` per line, optional `export`, optional quotes around the value, no variable expansion, no inline comments. `.env` is excluded from git and from the Docker build context. Platform tokens from the file are hidden from the agent process like those from the environment.
+
+**Doctor.** `bin/run.sh --doctor` checks the setup and reports every problem instead of stopping at the first: required programs, the prompt file, the platform variables, a read call to the platform API and a `git ls-remote` on the first update PR. It starts no agent, costs nothing and writes nothing. Not covered: model access and write permissions (push, comment, label).
 
 ## Dependabot
 
@@ -95,11 +118,20 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 ```bash
 bash tests/smoke.sh
 
-# Free preview against GitHub: which PRs would be processed?
-PLATFORM=github GITHUB_TOKEN=… GITHUB_OWNER=… LIST_ONLY=1 bin/run.sh
+# Once: put PLATFORM, the platform token and ANTHROPIC_API_KEY into .env
+cp .env.example .env
 
-# Real dry run against GitHub (starts the agent and costs money, but writes nothing)
-PLATFORM=github GITHUB_TOKEN=… GITHUB_OWNER=… ANTHROPIC_API_KEY=… DRY_RUN=1 MAX_PRS=1 bin/run.sh
+# Is everything in place? Free, writes nothing.
+bin/run.sh --doctor
+
+# Free preview: which PRs would be processed?
+bin/run.sh --list
+
+# Real dry run (starts the agent and costs money, but writes nothing)
+bin/run.sh --dry-run --max-prs 1
+
+# The same without an env file
+PLATFORM=github GITHUB_TOKEN=… GITHUB_OWNER=… LIST_ONLY=1 bin/run.sh
 ```
 
 ## License

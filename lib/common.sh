@@ -4,11 +4,39 @@
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
+# Dies with the names of all missing variables, not only the first one.
 require_env() {
-  local v
+  local v missing=()
   for v in "$@"; do
-    [[ -n "${!v:-}" ]] || die "variable $v is missing"
+    [[ -n "${!v:-}" ]] || missing+=("$v")
   done
+  [[ ${#missing[@]} -eq 0 ]] || die "missing variables: ${missing[*]}"
+}
+
+# load_env_file <file>: reads KEY=VALUE lines (optional "export", optional quotes
+# around the value, no expansion, no inline comments). Variables that are already
+# set win, so the environment and the command line override the file.
+load_env_file() {
+  local file="$1" line key value n=0 count=0
+  [[ -r "$file" ]] || die "env file $file is not readable"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    line="${line%$'\r'}"
+    [[ ! "$line" =~ ^[[:space:]]*(#.*)?$ ]] || continue
+    # The line itself is not logged: it may contain a secret.
+    [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]] \
+      || die "env file $file, line $n: expected KEY=VALUE"
+    key="${BASH_REMATCH[2]}"
+    value="${BASH_REMATCH[3]}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ ${#value} -ge 2 && ( "$value" == \"*\" || "$value" == \'*\' ) ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+    [[ -z "${!key+x}" ]] || continue
+    export "$key=$value"
+    count=$((count + 1))
+  done <"$file"
+  log "Env file $file: $count variables set"
 }
 
 require_cmd() {
