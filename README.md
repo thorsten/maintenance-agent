@@ -28,6 +28,9 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `Dockerfile` | Core image with CLI and toolchains |
 | `.github/workflows/`, `.gitlab-ci.yml`, `azure/` | Scheduled pipelines per platform |
 | `tests/smoke.sh` | Local run without a platform and without a real agent |
+| `VERSION`, `CHANGELOG.md` | Current version and the changes per release |
+| `scripts/release.sh` | Cuts a release: checks, version, changelog, commit, tag |
+| `tests/release.sh` | Checks the release script on a copy of the repo |
 | `site/` | Project website, published to GitHub Pages by `.github/workflows/pages.yml` |
 
 ## Setup
@@ -84,6 +87,7 @@ The most common settings are also available as options of `bin/run.sh`, and of t
 | `--max-prs N` | `MAX_PRS` |
 | `--env-file FILE` | `ENV_FILE` |
 | `--doctor` | `DOCTOR=1` |
+| `--version` | – |
 | `-h`, `--help` | – |
 
 **Env file.** Copy `.env.example` to `.env` and fill in the tokens; `bin/run.sh` loads the file at start. Precedence: option, then environment, then env file, then default. The file is parsed, not executed: `KEY=VALUE` per line, optional `export`, optional quotes around the value, no variable expansion, no inline comments. `.env` is excluded from git and from the Docker build context. Platform tokens from the file are hidden from the agent process like those from the environment.
@@ -136,6 +140,20 @@ bin/run.sh --dry-run --max-prs 1
 # The same without an env file
 PLATFORM=github GITHUB_TOKEN=… GITHUB_OWNER=… LIST_ONLY=1 bin/run.sh
 ```
+
+## Releases
+
+Versions follow [Semantic Versioning](https://semver.org) and are git tags of the form `v1.2.3`. `bin/run.sh --version` shows the version; every run logs it. The changes per release are in the [changelog](CHANGELOG.md). To stay on a known state, let your pipeline check out a tag instead of `main`.
+
+A breaking change is one that requires action from someone who runs the agent or reads its output: a renamed or removed environment variable or option, a changed default, a change to the adapter contract, to the label `needs-human` or to the format of the PR comment and its `STATUS:` line. While the version is below 1.0.0, a breaking change raises the minor version.
+
+```bash
+scripts/release.sh --dry-run 0.2.0   # show the changelog section, change nothing
+scripts/release.sh 0.2.0             # checks, VERSION, CHANGELOG.md, commit, tag
+git push origin main v0.2.0          # publishing stays a manual step
+```
+
+The changelog section is built from the commit messages since the last tag: `feat` becomes a feature, `fix`, `perf` and `revert` a fix, and a `!` after the type or a `BREAKING CHANGE:` footer a breaking change. Other types are left out.
 
 ## License
 

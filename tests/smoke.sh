@@ -140,6 +140,7 @@ calls() { wc -l <"$STUB_CALLS" | tr -d ' '; }
 no_push() { [[ "$(g log -1 --format=%s renovate/stuck)" == "chore(deps): update dep to v2" ]]; }
 
 "$ROOT/bin/run.sh" --help | grep -q "^Usage:" || fail "--help: no usage without PLATFORM"
+[[ "$("$ROOT/bin/run.sh" --version)" == "maintenance-agent $(cat "$ROOT/VERSION")" ]] || fail "--version"
 if run --nonsense 2>/dev/null; then fail "unknown option did not fail"; fi
 if run --pr 2>/dev/null; then fail "option without value did not fail"; fi
 if MOCK_OUT="$T/out-none" run --list --max-prs abc 2>/dev/null; then
@@ -205,6 +206,7 @@ fi
 mkdir -p "$T/out-doctor"
 before="$(calls)"
 MOCK_OUT="$T/out-doctor" run --doctor 2>"$T/doctor.log" || fail "--doctor: failed on a working setup"
+grep -q "maintenance-agent $(cat "$ROOT/VERSION")" "$T/doctor.log" || fail "--doctor: version missing"
 grep -q "6 open PRs match" "$T/doctor.log" || fail "--doctor: PR count missing"
 grep -q "ok: git can read" "$T/doctor.log" || fail "--doctor: git access not checked"
 grep -q "no problems found" "$T/doctor.log" || fail "--doctor: verdict missing"

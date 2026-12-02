@@ -9,12 +9,13 @@ Do not confuse the two: `prompts/maintain.md` is the task for the agent that wor
 ```bash
 bash tests/smoke.sh                                  # must end with "Smoke test passed"
 bash -n bin/run.sh lib/common.sh adapters/*.sh       # syntax
-shellcheck bin/run.sh lib/common.sh adapters/*.sh tests/*.sh   # if installed
+bash tests/release.sh                                # must end with "Release test passed"
+shellcheck bin/run.sh lib/common.sh adapters/*.sh scripts/*.sh tests/*.sh   # if installed
 ```
 
 The smoke test only needs `git`, `jq` and `bash`. It creates a local bare repo, replaces `claude` with a stub and uses `tests/mock-adapter.sh`. It covers the orchestrator, not the adapters: their API calls have never run against a real platform. If you change an adapter, check the `jq` filters against a sample response of the respective API and state in your result what remained unverified.
 
-Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`.
+Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`. Every behaviour change in `scripts/release.sh` gets a case in `tests/release.sh`.
 
 ## Architecture in brief
 
@@ -62,6 +63,8 @@ git config core.hooksPath .githooks
 
 Check that `git config core.hooksPath` returns `.githooks` before you commit, and never bypass the hook with `--no-verify`.
 
+The changelog is generated from these messages (`scripts/release.sh`), so type and subject matter: `feat` and `fix` end up in `CHANGELOG.md`, written for someone who runs the agent. Mark a breaking change with `!` after the type or a `BREAKING CHANGE:` footer; the README section "Releases" lists what counts as breaking. Do not edit `VERSION` or the released sections of `CHANGELOG.md` by hand.
+
 ## Security invariants
 
 These properties are intentional. Do not weaken them, not even "temporarily":
@@ -76,4 +79,5 @@ These properties are intentional. Do not weaken them, not even "temporarily":
 ## Not without asking
 
 - Real runs against a platform without `DRY_RUN=1`.
+- Cutting a release (`scripts/release.sh` without `--dry-run`) or pushing a tag.
 - Changes to token permissions, pipeline schedules or the auto-merge rules in `renovate/config.js`.

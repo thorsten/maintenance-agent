@@ -10,6 +10,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/common.sh
 source "$ROOT/lib/common.sh"
 
+# Set by scripts/release.sh.
+AGENT_VERSION="$(head -n 1 "$ROOT/VERSION" 2>/dev/null || true)"
+AGENT_VERSION="${AGENT_VERSION:-unknown}"
+
 usage() {
   cat <<'EOF'
 Usage: bin/run.sh [options]
@@ -22,6 +26,7 @@ Options (each one overrides the environment variable in brackets):
   --max-prs N        upper limit of PRs per run [MAX_PRS]
   --env-file FILE    file with KEY=VALUE lines, default: .env next to bin/ [ENV_FILE]
   --doctor           check programs, variables and platform access, change nothing [DOCTOR=1]
+  --version          show the version
   -h, --help         show this help
 
 Precedence: option, then environment, then env file, then default.
@@ -47,6 +52,7 @@ while (( $# > 0 )); do
   fi
   case "$arg" in
     -h|--help) usage; exit 0 ;;
+    --version) printf 'maintenance-agent %s\n' "$AGENT_VERSION"; exit 0 ;;
     --list) LIST_ONLY=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --doctor) DOCTOR=1 ;;
@@ -111,6 +117,7 @@ SECRET_VARS=(GITHUB_TOKEN GITLAB_TOKEN AZURE_DEVOPS_PAT RENOVATE_TOKEN GITHUB_CO
 # Only reads: no clone, no agent run, no push, no comment, no label.
 doctor() {
   local problems=0 c candidates count clone_url
+  log "maintenance-agent $AGENT_VERSION"
   for c in git curl jq claude; do
     if command -v "$c" >/dev/null 2>&1; then
       log "ok: program $c"
@@ -352,6 +359,7 @@ process_pr() {
   fi
 }
 
+log "maintenance-agent $AGENT_VERSION"
 log "Platform: $PLATFORM, branch prefixes: $BRANCH_PREFIX, limit: $MAX_PRS PRs${ONLY_PR:+, only: $ONLY_PR}"
 candidates="$(adapter_list)"
 
