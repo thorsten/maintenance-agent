@@ -54,6 +54,7 @@ mkdir -p "$T/bin" "$T/out"
 cat >"$T/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 echo call >>"$STUB_CALLS"
+[[ -z "${STUB_EXIT:-}" ]] || exit "$STUB_EXIT"
 # Must not see any platform tokens.
 if [[ -n "${GITHUB_TOKEN:-}${GITLAB_TOKEN:-}${AZURE_DEVOPS_PAT:-}" ]]; then
   echo "token visible in the agent process" >&2; exit 97
@@ -107,23 +108,41 @@ MOCK_OUT="$T/out" SUMMARY_FILE="$T/summary.md" run
 [[ "$(g log -1 --format=%ce renovate/ok)" == "maintenance-agent@noreply.invalid" ]] || fail "PR 1: wrong committer"
 grep -q "changes pushed" "$T/out/comment-1.md" || fail "PR 1: comment missing"
 grep -q "STATUS:" "$T/out/comment-1.md" && fail "PR 1: STATUS line in the comment"
-[[ ! -e "$T/out/label-1" ]] || fail "PR 1: unexpected label"
 
 [[ "$(g log -1 --format=%s renovate/stuck)" == "chore(deps): update dep to v2" ]] || fail "PR 2: unexpected push"
-[[ "$(cat "$T/out/label-2")" == "needs-human" ]] || fail "PR 2: label missing"
+[[ "$(cat "$T/out/label-2")" == $'maintenance-agent\nneeds-human' ]] || fail "PR 2: labels"
 
 grep -q "no second automatic attempt" "$T/out/comment-3.md" || fail "PR 3: no handover comment"
-[[ "$(cat "$T/out/label-3")" == "needs-human" ]] || fail "PR 3: label missing"
+[[ "$(cat "$T/out/label-3")" == $'maintenance-agent\nneeds-human' ]] || fail "PR 3: labels"
 
 [[ ! -e "$T/out/comment-4.md" ]] || fail "PR 4: green PR was touched"
 [[ ! -e "$T/out/comment-5.md" ]] || fail "PR 5: labelled PR was touched"
 
 [[ "$(g log -1 --format=%s dependabot/npm_and_yarn/dep-2.0.0)" == "fix: adapt to dep v2" ]] || fail "PR 6: Dependabot branch not pushed"
 grep -q "changes pushed" "$T/out/comment-6.md" || fail "PR 6: comment missing"
-[[ ! -e "$T/out/label-6" ]] || fail "PR 6: unexpected label"
+[[ "$(cat "$T/out/label-6")" == "maintenance-agent" ]] || fail "PR 6: labels"
 
 [[ ! -e "$T/out/comment-7.md" ]] || fail "PR 7: branch outside BRANCH_PREFIX was touched"
 [[ "$(g log -1 --format=%s feature/red)" == "chore(deps): update dep to v2" ]] || fail "PR 7: unexpected push"
+
+# Status comment of the agent convention: marker first, then exactly one JSON block, then
+# the report for humans.
+status() { # comment file: prints the JSON of the status block
+  [[ "$(sed -n 1p "$1")" == "<!-- maintenance-agent:status v1 -->" ]] || fail "$1: marker not on line 1"
+  [[ "$(sed -n 2p "$1")" == '```json' ]] || fail "$1: JSON block does not follow the marker"
+  sed -n '3,/^```$/p' "$1" | sed '$d'
+}
+utc='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+status "$T/out/comment-1.md" | jq -e --arg utc "$utc" '
+  .schema == 1 and .result == "ready" and .cost_usd == 0.42
+  and (.started_at | test($utc)) and (.finished_at | test($utc))
+  and .run_id == "\(.started_at)-mock/repo" and (.summary | type == "string")' >/dev/null \
+  || fail "PR 1: status block"
+status "$T/out/comment-2.md" | jq -e '.schema == 1 and .result == "needs-attention" and .cost_usd == 0.1' >/dev/null \
+  || fail "PR 2: status block"
+status "$T/out/comment-3.md" | jq -e '.result == "needs-attention" and (has("cost_usd") | not)' >/dev/null \
+  || fail "PR 3: status block"
+[[ "$(cat "$T/out/label-1")" == "maintenance-agent" ]] || fail "PR 1: labels"
 
 grep -q "mock#1.*| pushed | 7 | 0.42 |" "$T/summary.md" || fail "summary: PR 1 row"
 grep -Eq "mock#2.*\| needs-human \| 3 \| 0\.10? \|" "$T/summary.md" || fail "summary: PR 2 row"
@@ -141,6 +160,14 @@ if MOCK_OUT="$T/out-none" ONLY_PR="mock#99" run 2>/dev/null; then
   fail "ONLY_PR: unknown PR did not fail"
 fi
 [[ -z "$(ls -A "$T/out-none")" ]] || fail "ONLY_PR: unknown PR wrote something"
+
+# An aborted agent run is reported as failed. AGENT_LABEL can be switched off.
+mkdir -p "$T/out-failed"
+MOCK_OUT="$T/out-failed" STUB_EXIT=7 AGENT_LABEL="" ONLY_PR="mock#2" run
+status "$T/out-failed/comment-2.md" | jq -e '.result == "failed" and (has("cost_usd") | not)' >/dev/null \
+  || fail "aborted run: status block"
+grep -q "exit code 7" "$T/out-failed/comment-2.md" || fail "aborted run: note missing"
+[[ "$(cat "$T/out-failed/label-2")" == "needs-human" ]] || fail "AGENT_LABEL empty: label set anyway"
 
 # --- Command line options ----------------------------------------------------
 calls() { wc -l <"$STUB_CALLS" | tr -d ' '; }

@@ -65,7 +65,7 @@
             <p><strong>Please look at:</strong> the command name in the deployment scripts.</p>
             <p class="sample-foot">Reason: merge conflict with the target branch, CI failed. Turns: 31. Cost: 0.84 USD. This agent never merges.</p>
           </div>
-          <figcaption>The comment the agent leaves on a pull request, with sample data.</figcaption>
+          <figcaption>The report the agent leaves as a comment on a pull request, with sample data.</figcaption>
         </figure>
       </div>
 
@@ -74,7 +74,7 @@
         <li>Renovate runs at night, finds every repository its token can see and opens the update pull requests. Dependabot pull requests are picked up the same way.</li>
         <li>A few hours later the agent lists the open update pull requests and keeps those with a merge conflict or a red CI.</li>
         <li>For each of them it clones the repository and starts Claude Code, which rebases, regenerates lockfiles, adapts the code and runs the checks your CI prescribes.</li>
-        <li>The commits are pushed to the pull request and the report is posted as a comment. If the agent gets stuck, the pull request gets the label <code>needs-human</code> instead of a push.</li>
+        <li>The commits are pushed to the pull request and the report is posted as a comment. If the agent gets stuck, the pull request gets the label <code>needs-human</code> instead of a push. Every pull request the agent worked on gets the label <code>maintenance-agent</code>.</li>
       </ol>
 
       <h2>What it will not do</h2>
@@ -117,7 +117,7 @@
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process, but agent and pipeline share one container. A review of every pull request stays mandatory.</p>
       <p class="text">The platform adapters have been checked against sample API responses, not yet against the real platforms. Every run reports its cost per pull request.</p>
-      <p class="text">To see all open update pull requests in the macOS menu bar, use <a href="https://thorsten.github.io/maintenance-watcher/">Maintenance Watcher</a>.</p>
+      <p class="text">To see all open update pull requests in the macOS menu bar, use <a href="https://thorsten.github.io/maintenance-watcher/">Maintenance Watcher</a>. It recognises the pull requests the agent worked on by their label and shows the result, duration and cost of the run.</p>
       <p class="text">This website sets no cookies, loads nothing from other servers and does not track you. Details are in the <a href="legal.html#privacy">privacy information</a>.</p>
     </main>
     <footer>

@@ -11,7 +11,7 @@ With Renovate, the maintained repos do not need a file of their own. Dependabot 
 1. **Renovate** runs at night, uses `autodiscover` to find all repos the token has access to, and opens update PRs. It merges patches and dev dependencies itself when CI is green.
 2. **The agent** runs a few hours later. `bin/run.sh` uses the platform adapter to fetch all open PRs whose branch starts with `renovate/` or `dependabot/` and that have a conflict or a red CI.
 3. Per PR: clone, start Claude Code headless with `prompts/maintain.md`. The agent rebases, regenerates lockfiles, adapts code and runs the checks that the repo's CI prescribes.
-4. The orchestrator pushes the agent's commits and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push.
+4. The orchestrator pushes the agent's commits and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push. Every PR the agent worked on gets the label `maintenance-agent`.
 
 Every run ends with a summary table (PR, outcome, turns, cost) in the log; on GitHub it also appears as the job summary. `ONLY_PR` targets a single PR, for example via the inputs of a manual workflow run. It does not override the other rules: a PR with the label `needs-human` or without conflict and red CI is still skipped.
 
@@ -58,6 +58,7 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `MAX_PRS` | `5` | Upper limit per run |
 | `MAX_TURNS` | `80` | Upper limit per agent run |
 | `NEEDS_HUMAN_LABEL` | `needs-human` | Label for the handover |
+| `AGENT_LABEL` | `maintenance-agent` | Label for every PR the agent worked on. Empty: no label |
 | `REPORT_LANGUAGE` | `English` | Language of the PR comment |
 | `ALLOWED_TOOLS` | `Read,Edit,Write,Glob,Grep,Bash,WebFetch` | The agent's tools |
 | `DRY_RUN` | `0` | `1`: do not push, comment or label |
@@ -93,6 +94,23 @@ The most common settings are also available as options of `bin/run.sh`, and of t
 **Env file.** Copy `.env.example` to `.env` and fill in the tokens; `bin/run.sh` loads the file at start. Precedence: option, then environment, then env file, then default. The file is parsed, not executed: `KEY=VALUE` per line, optional `export`, optional quotes around the value, no variable expansion, no inline comments. `.env` is excluded from git and from the Docker build context. Platform tokens from the file are hidden from the agent process like those from the environment.
 
 **Doctor.** `bin/run.sh --doctor` checks the setup and reports every problem instead of stopping at the first: required programs, the prompt file, the platform variables, a read call to the platform API and a `git ls-remote` on the first update PR. It starts no agent, costs nothing and writes nothing. Not covered: model access and write permissions (push, comment, label).
+
+## Maintenance Watcher
+
+[Maintenance Watcher](https://thorsten.github.io/maintenance-watcher/) is a macOS menu bar app that lists the open update PRs. The agent follows its [agent convention](https://github.com/thorsten/maintenance-watcher/blob/main/docs/AGENT-CONVENTION.md), version 1, so the app can show what the agent did:
+
+- **Label.** Every PR the agent worked on carries `AGENT_LABEL` (`maintenance-agent`).
+- **Status comment.** Every comment of the agent starts with the marker `<!-- maintenance-agent:status v1 -->` and a JSON block with `schema`, `run_id`, `result`, `started_at`, `finished_at`, `cost_usd` and `summary`. The report for humans follows below it.
+
+| Outcome of the run | `result` |
+|---|---|
+| Changes pushed | `ready` |
+| `needs-human`, including "no second attempt" | `needs-attention` |
+| The agent run aborted (turn limit, API error) | `failed` |
+
+The agent posts a new comment per run instead of updating one; the convention then reads the newest. `supersedes` is not written, because the agent repairs existing PRs and replaces none.
+
+Maintenance Watcher reads a status comment only if its author also opened the PR. That holds for Renovate PRs when Renovate and the agent use the same token, as in the pipelines of this repo. It does not hold for Dependabot PRs: there the app sees the label, but not the status.
 
 ## Dependabot
 

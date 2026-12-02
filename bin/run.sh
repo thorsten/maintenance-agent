@@ -96,6 +96,8 @@ MAX_PRS="${MAX_PRS:-5}"
 [[ "$MAX_PRS" =~ ^[0-9]+$ ]] || die "MAX_PRS must be a number (is: '${MAX_PRS}')"
 MAX_TURNS="${MAX_TURNS:-80}"
 NEEDS_HUMAN_LABEL="${NEEDS_HUMAN_LABEL:-needs-human}"
+# Label on every PR the agent worked on. Maintenance Watcher recognises it. Empty: no label.
+AGENT_LABEL="${AGENT_LABEL-maintenance-agent}"
 AGENT_NAME="${AGENT_NAME:-maintenance-agent}"
 AGENT_EMAIL="${AGENT_EMAIL:-maintenance-agent@noreply.invalid}"
 REPORT_LANGUAGE="${REPORT_LANGUAGE:-English}"
@@ -222,18 +224,37 @@ write_summary() {
   fi
 }
 
-# finish <pr-json> <report-file> [label]
+now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# status_block <pr-json> <result> <started-at> <summary> [cost]
+# Prints the machine-readable head of the PR comment: the status comment of the agent
+# convention that Maintenance Watcher reads (marker line, then one JSON block).
+# result is ready, needs-attention or failed.
+status_block() {
+  local pr="$1" result="$2" started="$3" summary="$4" cost="${5:-}"
+  printf '%s\n```json\n' '<!-- maintenance-agent:status v1 -->'
+  jq --arg result "$result" --arg started "$started" --arg finished "$(now_utc)" \
+     --arg summary "$summary" --arg cost "$cost" '
+    {schema: 1, run_id: "\($started)-\(.repo)", result: $result,
+     started_at: $started, finished_at: $finished}
+    + (($cost | try tonumber catch null) as $c | if $c == null then {} else {cost_usd: $c} end)
+    + {summary: $summary}' <<<"$pr"
+  printf '```\n\n'
+}
+
+# finish <pr-json> <report-file> [label...]: empty labels are skipped.
 finish() {
-  local pr="$1" file="$2" label="${3:-}"
+  local pr="$1" file="$2" label
+  shift 2
   if [[ "$DRY_RUN" == "1" ]]; then
-    log "DRY_RUN: would post this comment${label:+ and set label '$label'}:"
+    log "DRY_RUN: would post this comment and set the labels '$*':"
     cat "$file" >&2
     return 0
   fi
   adapter_comment "$pr" "$file"
-  if [[ -n "$label" ]]; then
-    adapter_label "$pr" "$label"
-  fi
+  for label in "$@"; do
+    [[ -z "$label" ]] || adapter_label "$pr" "$label"
+  done
 }
 
 process_pr() {
@@ -246,7 +267,8 @@ process_pr() {
   url="$(jq -r '.url' <<<"$pr")"
   reason="$(pr_reason "$pr")"
 
-  local work repo_dir report
+  local work repo_dir report started
+  started="$(now_utc)"
   work="$(mktemp -d "$WORKDIR/pr.XXXXXX")"
   repo_dir="$work/repo"
   report="$work/report.md"
@@ -265,12 +287,14 @@ process_pr() {
   if [[ "$(git -C "$repo_dir" log -1 --format=%ae)" == "$AGENT_EMAIL" ]]; then
     log "$id: last commit is from the agent, handing over to a human"
     {
+      status_block "$pr" needs-attention "$started" \
+        "No second automatic attempt: the last commit is from the agent, yet this still applies: $reason."
       echo "### Maintenance agent: please check manually"
       echo
       echo "The last commit on this branch is already from the agent, yet this still applies: $reason."
       echo "There will be no second automatic attempt."
     } >"$report"
-    finish "$pr" "$report" "$NEEDS_HUMAN_LABEL"
+    finish "$pr" "$report" "$AGENT_LABEL" "$NEEDS_HUMAN_LABEL"
     record "$pr" "needs-human (no second attempt)"
     return 0
   fi
@@ -334,7 +358,20 @@ process_pr() {
     note="The push was rejected (the branch changed in the meantime or is protected)."
   fi
 
+  local state summary
+  if [[ $pushed -eq 1 ]]; then
+    state="ready"
+    summary="Repaired and pushed for review. Reason: $reason."
+  elif [[ $rc -ne 0 ]]; then
+    state="failed"
+    summary="The agent run aborted with exit code $rc. Reason: $reason."
+  else
+    state="needs-attention"
+    summary="The agent could not finish, a human has to take over. Reason: $reason."
+  fi
+
   {
+    status_block "$pr" "$state" "$started" "$summary" "$cost"
     if [[ $pushed -eq 1 ]]; then
       echo "### Maintenance agent: changes pushed, please review"
     else
@@ -353,14 +390,14 @@ process_pr() {
   } >"$report"
 
   if [[ $pushed -eq 1 ]]; then
-    finish "$pr" "$report"
+    finish "$pr" "$report" "$AGENT_LABEL"
     if [[ "$DRY_RUN" == "1" ]]; then
       record "$pr" "would push" "$turns" "$cost"
     else
       record "$pr" "pushed" "$turns" "$cost"
     fi
   else
-    finish "$pr" "$report" "$NEEDS_HUMAN_LABEL"
+    finish "$pr" "$report" "$AGENT_LABEL" "$NEEDS_HUMAN_LABEL"
     record "$pr" "needs-human" "$turns" "$cost"
   fi
 }
