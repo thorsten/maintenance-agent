@@ -5,6 +5,17 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.2.0 (2026-12-02)
+
+### Breaking changes
+
+- write the label and status comment of the agent convention (165402d)
+
+### Fixes
+
+- **release:** show the smoke test output on failure (1629dca)
+- keep the agent identity when the environment sets one (b2b68b6)
+
 ## 0.1.0 (2026-12-02)
 
 ### Features
