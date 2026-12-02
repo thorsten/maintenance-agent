@@ -22,6 +22,8 @@ Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`.
 - `lib/common.sh` contains the shared helpers (`log`, `die`, `require_env`, `require_cmd`, `load_env_file`, `git_auth`, `basic_auth`, `urlencode`, `branch_prefixes_json`).
 - The pipelines (`.github/workflows/`, `.gitlab-ci.yml`, `azure/`) only build the image and call `bin/run.sh` or Renovate. Logic does not belong there.
 
+- `site/` is the project website (GitHub Pages, deployed by `.github/workflows/pages.yml`). Plain HTML, CSS and JavaScript without a build step, no inline styles or scripts and no external resources: the content security policy in the pages forbids them. If a change alters what the site describes (options, flow, guarantees), update the site too.
+
 ### Adapter contract
 
 An adapter is sourced and defines exactly these functions:

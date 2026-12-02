@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="t">
+  <title id="t">Maintenance agent icon: package with check mark</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2F6FEB"/>
+      <stop offset="1" stop-color="#1B3FA8"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  <!-- A package seen from the front: body, lid line, tape. -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="44" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M292 452 L512 348 L732 452 L732 700 L512 804 L292 700 Z"/>
+    <path d="M292 452 L512 556 L732 452"/>
+    <path d="M512 556 L512 804"/>
+  </g>
+  <!-- The repair: a check mark above the package. -->
+  <path d="M404 232 L488 316 L640 164" fill="none" stroke="#9BE28A" stroke-width="52" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

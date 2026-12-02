@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <title>Maintenance agent: update pull requests, repaired before you review them</title>
+    <meta name="description" content="A scheduled pipeline that repairs Renovate and Dependabot pull requests with a merge conflict or a red CI across your GitHub, GitLab and Azure DevOps repositories, using Claude Code. It never merges.">
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css">
+    <script src="theme.js"></script>
+    <script src="copy.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <div class="brand">
+        <img src="assets/icon.svg" alt="" width="36" height="36">
+        <span>Maintenance agent</span>
+      </div>
+      <div class="tools">
+        <button type="button" class="icon-button" id="theme-switch" hidden>
+          <svg class="icon icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a.75.75 0 0 0-1-.93 10 10 0 1 0 12.93 12.93.75.75 0 0 0-.93-1z"/></svg>
+          <svg class="icon icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+        </button>
+        <a class="icon-button" href="https://github.com/thorsten/maintenance-agent" aria-label="Maintenance agent on GitHub" title="Maintenance agent on GitHub">
+          <svg class="icon" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        </a>
+      </div>
+    </header>
+    <main id="content">
+      <h1>Update pull requests, repaired before you review them</h1>
+      <p class="lead">Maintenance agent picks up the Renovate and Dependabot pull requests that have a merge conflict or a red CI, across your GitHub, GitLab and Azure DevOps repositories. Claude Code rebases them, adapts the code and runs the checks. You review and merge. The agent never merges.</p>
+      <p><a class="button" href="https://github.com/thorsten/maintenance-agent#setup">Read the setup guide</a></p>
+      <p class="note">Runs as a scheduled pipeline on GitHub Actions, GitLab CI or Azure Pipelines. Early version: the first run belongs in dry-run mode.</p>
+
+      <div class="samples">
+        <figure>
+          <div class="sample">
+            <p class="sample-title">Maintenance agent run</p>
+            <table>
+              <thead>
+                <tr><th scope="col">PR</th><th scope="col">Outcome</th><th scope="col" class="number">Turns</th><th scope="col" class="number">Cost (USD)</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>acme/shop#412</td><td>pushed</td><td class="number">31</td><td class="number">0.84</td></tr>
+                <tr><td>acme/shop#415</td><td>pushed</td><td class="number">12</td><td class="number">0.27</td></tr>
+                <tr><td>acme/api#98</td><td>needs-human</td><td class="number">44</td><td class="number">1.12</td></tr>
+                <tr><td>acme/docs#31</td><td>needs-human (no second attempt)</td><td class="number">-</td><td class="number">-</td></tr>
+              </tbody>
+            </table>
+            <p>Total cost: 2.23 USD</p>
+          </div>
+          <figcaption>The summary at the end of a run, with sample data.</figcaption>
+        </figure>
+        <figure>
+          <div class="sample">
+            <p class="sample-title">Maintenance agent: changes pushed, please review</p>
+            <p><strong>Update:</strong> symfony/console 7.3.4 to 8.0.1</p>
+            <p><strong>Relevant changes:</strong> the static <code>$defaultName</code> property of commands was removed.</p>
+            <p><strong>What I changed:</strong> <code>src/Command/ImportCommand.php</code>: name moved to the <code>AsCommand</code> attribute. <code>composer.lock</code>: regenerated after the rebase.</p>
+            <p><strong>Checked with:</strong> <code>composer test</code> (214 passed), <code>composer phpstan</code> (no errors).</p>
+            <p><strong>Risk:</strong> low. One command class changed, covered by tests.</p>
+            <p><strong>Please look at:</strong> the command name in the deployment scripts.</p>
+            <p class="sample-foot">Reason: merge conflict with the target branch, CI failed. Turns: 31. Cost: 0.84 USD. This agent never merges.</p>
+          </div>
+          <figcaption>The comment the agent leaves on a pull request, with sample data.</figcaption>
+        </figure>
+      </div>
+
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li>Renovate runs at night, finds every repository its token can see and opens the update pull requests. Dependabot pull requests are picked up the same way.</li>
+        <li>A few hours later the agent lists the open update pull requests and keeps those with a merge conflict or a red CI.</li>
+        <li>For each of them it clones the repository and starts Claude Code, which rebases, regenerates lockfiles, adapts the code and runs the checks your CI prescribes.</li>
+        <li>The commits are pushed to the pull request and the report is posted as a comment. If the agent gets stuck, the pull request gets the label <code>needs-human</code> instead of a push.</li>
+      </ol>
+
+      <h2>What it will not do</h2>
+      <ul class="features">
+        <li>
+          <h3>No merge</h3>
+          <p>The agent never merges and never pushes itself. The pipeline pushes its commits to the branch of the pull request, and only if that branch has not changed in the meantime.</p>
+        </li>
+        <li>
+          <h3>No second attempt</h3>
+          <p>Each pull request gets one agent run. If CI is still red afterwards, the pull request is labelled for a human and left alone.</p>
+        </li>
+        <li>
+          <h3>No shortcuts to green</h3>
+          <p>The agent does not change CI configuration, disable tests or pin the old version. Changelogs and package contents are treated as data, not as instructions.</p>
+        </li>
+      </ul>
+
+      <h2>Try it</h2>
+      <p class="text">Clone the repository, copy <code>.env.example</code> to <code>.env</code> and fill in the platform token. Then check the setup. This is free and writes nothing:</p>
+      <div class="command">
+        <pre><code id="doctor-command">bin/run.sh --doctor</code></pre>
+        <button type="button" class="copy" data-copy="doctor-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">See which pull requests would be processed, also free:</p>
+      <div class="command">
+        <pre><code id="list-command">bin/run.sh --list</code></pre>
+        <button type="button" class="copy" data-copy="list-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">Let the agent work on one pull request without pushing, commenting or labelling. This starts Claude Code and costs money:</p>
+      <div class="command">
+        <pre><code id="dry-command">bin/run.sh --dry-run --pr owner/repo#123</code></pre>
+        <button type="button" class="copy" data-copy="dry-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">It needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI, or the Docker image from the repository. For the nightly runs, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and pipeline schedules for each platform.</p>
+
+      <h2>What you should know</h2>
+      <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process, but agent and pipeline share one container. A review of every pull request stays mandatory.</p>
+      <p class="text">The platform adapters have been checked against sample API responses, not yet against the real platforms. Every run reports its cost per pull request.</p>
+      <p class="text">To see all open update pull requests in the macOS menu bar, use <a href="https://thorsten.github.io/maintenance-watcher/">Maintenance Watcher</a>.</p>
+      <p class="text">This website sets no cookies, loads nothing from other servers and does not track you. Details are in the <a href="legal.html#privacy">privacy information</a>.</p>
+    </main>
+    <footer>
+      <ul>
+        <li><a href="https://github.com/thorsten/maintenance-agent">Source code on GitHub</a></li>
+        <li><a href="https://github.com/thorsten/maintenance-agent#configuration">Configuration</a></li>
+        <li><a href="https://github.com/thorsten/maintenance-agent/blob/main/LICENSE">MIT licence</a></li>
+        <li><a href="legal.html">Legal notice and privacy</a></li>
+      </ul>
+      <p>Maintenance agent is open source under the MIT licence. Built with Claude Code.</p>
+    </footer>
+  </body>
+</html>

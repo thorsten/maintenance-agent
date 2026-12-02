@@ -1,5 +1,7 @@
 # maintenance-agent
 
+Website: <https://thorsten.github.io/maintenance-agent/>
+
 A central repo that makes dependency updates mergeable across any number of projects. Renovate or Dependabot creates the update PRs, a Claude Code agent fixes merge conflicts and red CI, a human reviews and merges. Runs on GitHub, GitLab and Azure DevOps with the same core.
 
 With Renovate, the maintained repos do not need a file of their own. Dependabot is configured per repo, see [Dependabot](#dependabot).
@@ -26,6 +28,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `Dockerfile` | Core image with CLI and toolchains |
 | `.github/workflows/`, `.gitlab-ci.yml`, `azure/` | Scheduled pipelines per platform |
 | `tests/smoke.sh` | Local run without a platform and without a real agent |
+| `site/` | Project website, published to GitHub Pages by `.github/workflows/pages.yml` |
 
 ## Setup
 
