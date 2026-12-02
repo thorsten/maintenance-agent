@@ -42,6 +42,14 @@ g checkout --quiet -b other
 if release 0.1.0 2>/dev/null; then fail "release from another branch"; fi
 g checkout --quiet main
 
+# A failing smoke test stops the release and shows why.
+printf '%s\n' '#!/usr/bin/env bash' 'echo "FAILED: boom" >&2; exit 1' >"$R/tests/smoke.sh"
+g commit --quiet -am "test: break the smoke test"
+if release 0.1.0 2>"$T/broken.log"; then fail "release despite a failing smoke test"; fi
+grep -q "FAILED: boom" "$T/broken.log" || fail "output of the failing smoke test not shown"
+[[ -z "$(g tag)" && "$(cat "$R/VERSION")" == "0.0.0" ]] || fail "failed release left traces"
+g reset --quiet --hard HEAD~1
+
 # --- Dry run -----------------------------------------------------------------
 release --dry-run 0.1.0 >"$T/dry.md"
 grep -q "^## 0.1.0 (" "$T/dry.md" || fail "dry run: no section"

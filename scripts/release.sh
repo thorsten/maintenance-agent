@@ -88,16 +88,21 @@ fi
 [[ "$(git rev-parse --abbrev-ref HEAD)" == "main" ]] || die "releases are cut on main"
 [[ -z "$(git status --porcelain)" ]] || die "the working tree is not clean"
 
+tmp="$(mktemp)"
+section_file="$(mktemp)"
+check_log="$(mktemp)"
+trap 'rm -f "$tmp" "$section_file" "$check_log"' EXIT
+
 echo "release: running the checks" >&2
 bash -n bin/run.sh lib/common.sh adapters/*.sh || die "syntax check failed"
-bash tests/smoke.sh >/dev/null 2>&1 || die "tests/smoke.sh failed"
+if ! bash tests/smoke.sh >"$check_log" 2>&1; then
+  tail -n 20 "$check_log" >&2
+  die "tests/smoke.sh failed, its last lines are above"
+fi
 
 printf '%s\n' "$version" >VERSION
 
 # The new section goes above the newest one, or to the end if there is none yet.
-tmp="$(mktemp)"
-section_file="$(mktemp)"
-trap 'rm -f "$tmp" "$section_file"' EXIT
 printf '%s\n' "$section" >"$section_file"
 awk -v file="$section_file" '
   function section(  line) { while ((getline line < file) > 0) print line }
