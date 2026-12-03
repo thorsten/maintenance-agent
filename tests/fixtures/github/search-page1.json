@@ -1,0 +1,54 @@
+{
+  "data": {
+    "search": {
+      "pageInfo": { "hasNextPage": true, "endCursor": "Y3Vyc29yOjEwMA==" },
+      "nodes": [
+        {
+          "number": 12,
+          "url": "https://github.com/acme/shop/pull/12",
+          "headRefName": "renovate/lodash-5.x",
+          "baseRefName": "main",
+          "mergeable": "CONFLICTING",
+          "isCrossRepository": false,
+          "labels": { "nodes": [{ "name": "dependencies" }, { "name": "renovate" }] },
+          "repository": { "nameWithOwner": "acme/shop", "url": "https://github.com/acme/shop" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
+        },
+        {
+          "number": 13,
+          "url": "https://github.com/acme/shop/pull/13",
+          "headRefName": "dependabot/npm_and_yarn/vite-8.0.1",
+          "baseRefName": "develop",
+          "mergeable": "MERGEABLE",
+          "isCrossRepository": false,
+          "labels": { "nodes": [] },
+          "repository": { "nameWithOwner": "acme/shop", "url": "https://github.com/acme/shop" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }
+        },
+        {
+          "number": 14,
+          "url": "https://github.com/acme/shop/pull/14",
+          "headRefName": "feature/checkout",
+          "baseRefName": "main",
+          "mergeable": "MERGEABLE",
+          "isCrossRepository": false,
+          "labels": { "nodes": [] },
+          "repository": { "nameWithOwner": "acme/shop", "url": "https://github.com/acme/shop" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
+        },
+        {
+          "number": 15,
+          "url": "https://github.com/acme/shop/pull/15",
+          "headRefName": "renovate/from-a-fork",
+          "baseRefName": "main",
+          "mergeable": "MERGEABLE",
+          "isCrossRepository": true,
+          "labels": { "nodes": [] },
+          "repository": { "nameWithOwner": "acme/shop", "url": "https://github.com/acme/shop" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
+        },
+        {}
+      ]
+    }
+  }
+}

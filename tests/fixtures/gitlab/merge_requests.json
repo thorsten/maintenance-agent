@@ -1,0 +1,34 @@
+[
+  {
+    "id": 9007, "iid": 7, "project_id": 42, "state": "opened",
+    "title": "Update dependency lodash to v5",
+    "source_branch": "renovate/lodash-5.x", "target_branch": "main",
+    "source_project_id": 42, "target_project_id": 42,
+    "labels": ["dependencies", "renovate"],
+    "web_url": "https://gitlab.example.com/acme/shop/-/merge_requests/7"
+  },
+  {
+    "id": 9008, "iid": 8, "project_id": 42, "state": "opened",
+    "title": "Checkout",
+    "source_branch": "feature/checkout", "target_branch": "main",
+    "source_project_id": 42, "target_project_id": 42,
+    "labels": [],
+    "web_url": "https://gitlab.example.com/acme/shop/-/merge_requests/8"
+  },
+  {
+    "id": 9009, "iid": 9, "project_id": 42, "state": "opened",
+    "title": "Update from a fork",
+    "source_branch": "renovate/from-a-fork", "target_branch": "main",
+    "source_project_id": 77, "target_project_id": 42,
+    "labels": [],
+    "web_url": "https://gitlab.example.com/acme/shop/-/merge_requests/9"
+  },
+  {
+    "id": 9010, "iid": 2, "project_id": 43, "state": "opened",
+    "title": "Bump vite from 7.3.0 to 8.0.1",
+    "source_branch": "dependabot/npm_and_yarn/vite-8.0.1", "target_branch": "develop",
+    "source_project_id": 43, "target_project_id": 43,
+    "labels": [],
+    "web_url": "https://gitlab.example.com/acme/site/-/merge_requests/2"
+  }
+]

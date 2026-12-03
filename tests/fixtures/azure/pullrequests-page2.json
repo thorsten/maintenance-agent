@@ -1,0 +1,14 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "pullRequestId": 35, "status": "active", "title": "Update dependency php to v8.5",
+      "sourceRefName": "refs/heads/renovate/php-8.x", "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "repository": {
+        "id": "aaaaaaaa-0000-0000-0000-000000000002", "name": "site",
+        "project": { "id": "bbbbbbbb-0000-0000-0000-000000000001", "name": "My Project" }
+      }
+    }
+  ]
+}

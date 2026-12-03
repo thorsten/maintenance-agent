@@ -8,19 +8,22 @@ Do not confuse the two: `prompts/maintain.md` is the task for the agent that wor
 
 ```bash
 bash tests/smoke.sh                                  # must end with "Smoke test passed"
+bash tests/adapters.sh                               # must end with "Adapter test passed"
 bash -n bin/run.sh lib/common.sh adapters/*.sh       # syntax
 bash tests/release.sh                                # must end with "Release test passed"
 shellcheck bin/run.sh lib/common.sh adapters/*.sh scripts/*.sh tests/*.sh   # if installed
 ```
 
-The smoke test only needs `git`, `jq` and `bash`. It creates a local bare repo, replaces `claude` with a stub and uses `tests/mock-adapter.sh`. It covers the orchestrator, not the adapters: only the GitHub adapter has run against its real platform, GitLab and Azure DevOps have not. If you change an adapter, check the `jq` filters against a sample response of the respective API and state in your result what remained unverified.
+The smoke test only needs `git`, `jq` and `bash`. It creates a local bare repo, replaces `claude` with a stub and uses `tests/mock-adapter.sh`. It covers the orchestrator, not the adapters.
 
-Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`. Every behaviour change in `scripts/release.sh` gets a case in `tests/release.sh`.
+The adapter test (`tests/adapters.sh`) replaces `curl` with a function that answers from the sample responses in `tests/fixtures/<platform>/`. The samples are written after the API documentation, not recorded: only the GitHub adapter has run against its real platform, GitLab and Azure DevOps have not. If you change an adapter, extend the samples to what the respective API really returns and state in your result what remained unverified.
+
+Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`. Every behaviour change in an adapter gets a case in `tests/adapters.sh`. Every behaviour change in `scripts/release.sh` gets a case in `tests/release.sh`.
 
 ## Architecture in brief
 
 - `bin/run.sh` is platform-neutral and knows no API. Everything platform-specific lives in `adapters/<platform>.sh`.
-- `lib/common.sh` contains the shared helpers (`log`, `die`, `require_env`, `require_cmd`, `load_env_file`, `git_auth`, `basic_auth`, `urlencode`, `log_excerpt`, `branch_prefixes_json`).
+- `lib/common.sh` contains the shared helpers (`log`, `die`, `require_env`, `require_cmd`, `load_env_file`, `git_auth`, `basic_auth`, `urlencode`, `log_excerpt`, `branch_prefixes_json`, `more_pages`).
 - The pipelines (`.github/workflows/`, `.gitlab-ci.yml`, `azure/`) only build the image and call `bin/run.sh` or Renovate. Logic does not belong there.
 
 - `site/` is the project website (GitHub Pages, deployed by `.github/workflows/pages.yml`). Plain HTML, CSS and JavaScript without a build step, no inline styles or scripts and no external resources: the content security policy in the pages forbids them. If a change alters what the site describes (options, flow, guarantees), update the site too.
@@ -33,7 +36,7 @@ An adapter is sourced and defines exactly these functions:
 |---|---|
 | `adapter_check_env` | Check required variables (`require_env`) |
 | `adapter_git_basic` | Base64 value for git's `Authorization: Basic` header |
-| `adapter_list` | Open PRs matching `BRANCH_PREFIX` as JSON Lines on stdout |
+| `adapter_list` | Open PRs matching `BRANCH_PREFIX` as JSON Lines on stdout, all pages (bounded by `more_pages`) |
 | `adapter_ci_log <pr-json> <sha> <lines>` | Names of the failed CI jobs of the head commit and up to `<lines>` log lines each, as plain text on stdout. May print nothing or fail: the orchestrator then goes on without it |
 | `adapter_comment <pr-json> <file>` | Post the file as a comment on the PR |
 | `adapter_label <pr-json> <label>` | Set a label |

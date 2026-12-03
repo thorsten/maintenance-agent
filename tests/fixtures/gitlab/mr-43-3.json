@@ -1,0 +1,9 @@
+{
+  "id": 9011, "iid": 3, "project_id": 43, "state": "opened",
+  "source_branch": "renovate/php-8.x", "target_branch": "main",
+  "source_project_id": 43, "target_project_id": 43,
+  "labels": ["needs-human"],
+  "has_conflicts": false, "merge_status": "can_be_merged",
+  "head_pipeline": { "id": 502, "sha": "2222222222222222222222222222222222222222", "status": "success" },
+  "web_url": "https://gitlab.example.com/acme/site/-/merge_requests/3"
+}

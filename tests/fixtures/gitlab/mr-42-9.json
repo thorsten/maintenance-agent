@@ -1,0 +1,9 @@
+{
+  "id": 9009, "iid": 9, "project_id": 42, "state": "opened",
+  "source_branch": "renovate/from-a-fork", "target_branch": "main",
+  "source_project_id": 77, "target_project_id": 42,
+  "labels": [],
+  "has_conflicts": false, "merge_status": "can_be_merged",
+  "head_pipeline": null,
+  "web_url": "https://gitlab.example.com/acme/shop/-/merge_requests/9"
+}
