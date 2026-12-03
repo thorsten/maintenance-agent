@@ -32,6 +32,8 @@ Your last answer is the report that ends up as a comment on the pull request. Wr
 
 `fixed` only if the branch is rebased, all checks from step 2 have passed locally and everything is committed.
 
+With `needs-human` nothing you did reaches the pull request: the caller pushes only after `fixed`, and your commits are discarded with this working copy. Do not refer to them by hash and do not ask the reader to keep them. If part of your work is worth repeating, describe it so that a human can redo it: the files, the commands and the reason.
+
 After that, these sections:
 
 - **Update:** packages with old and new version.
