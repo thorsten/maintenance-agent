@@ -13,7 +13,7 @@ bash tests/release.sh                                # must end with "Release te
 shellcheck bin/run.sh lib/common.sh adapters/*.sh scripts/*.sh tests/*.sh   # if installed
 ```
 
-The smoke test only needs `git`, `jq` and `bash`. It creates a local bare repo, replaces `claude` with a stub and uses `tests/mock-adapter.sh`. It covers the orchestrator, not the adapters: their API calls have never run against a real platform. If you change an adapter, check the `jq` filters against a sample response of the respective API and state in your result what remained unverified.
+The smoke test only needs `git`, `jq` and `bash`. It creates a local bare repo, replaces `claude` with a stub and uses `tests/mock-adapter.sh`. It covers the orchestrator, not the adapters: only the GitHub adapter has run against its real platform, GitLab and Azure DevOps have not. If you change an adapter, check the `jq` filters against a sample response of the respective API and state in your result what remained unverified.
 
 Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`. Every behaviour change in `scripts/release.sh` gets a case in `tests/release.sh`.
 

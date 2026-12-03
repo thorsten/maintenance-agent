@@ -116,7 +116,7 @@
 
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process, but agent and pipeline share one container. A review of every pull request stays mandatory.</p>
-      <p class="text">The platform adapters have been checked against sample API responses, not yet against the real platforms. Every run reports its cost per pull request.</p>
+      <p class="text">The GitHub adapter runs against the real platform. The GitLab and Azure DevOps adapters have been checked against sample API responses, not yet against the platforms themselves. Every run reports its cost per pull request.</p>
       <p class="text">To see all open update pull requests in the macOS menu bar, use <a href="https://thorsten.github.io/maintenance-watcher/">Maintenance Watcher</a>. It recognises the pull requests the agent worked on by their label and shows the result, duration and cost of the run.</p>
       <p class="text">This website sets no cookies, loads nothing from other servers and does not track you. Details are in the <a href="legal.html#privacy">privacy information</a>.</p>
     </main>
