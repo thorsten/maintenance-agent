@@ -305,7 +305,9 @@ grep -q "switched branches (elsewhere), nothing was pushed" "$T/out-moved/commen
 cat >"$T/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 if [[ "$1 $2" == "image inspect" ]]; then [[ "$3" == "agent-image" ]]; exit; fi
+if [[ "$1" == "pull" ]]; then echo "pull $2" >>"$STUB_DOCKER_PULLS"; [[ "$2" == "registry/agent-image" ]]; exit; fi
 [[ "$1" == "run" ]] || { echo "docker stub: unknown command $1" >&2; exit 64; }
+[[ -z "${STUB_DOCKER_RC:-}" ]] || { echo "docker: Error response from daemon" >&2; exit "$STUB_DOCKER_RC"; }
 shift
 printf '%s\n' "$@" >"$STUB_DOCKER_ARGS"
 envs=() dir=""
@@ -327,7 +329,7 @@ cd "$dir" || exit 64
 exec env -i PATH="$PATH" STUB_CALLS="$STUB_CALLS" STUB_ENV="${STUB_ENV:-}" "${envs[@]}" "$STUB_CLAUDE" "$@"
 STUB
 chmod +x "$T/bin/docker"
-export STUB_DOCKER_ARGS="$T/docker-args" STUB_CLAUDE="$T/bin/claude"
+export STUB_DOCKER_ARGS="$T/docker-args" STUB_CLAUDE="$T/bin/claude" STUB_DOCKER_PULLS="$T/docker-pulls"
 cand 10 renovate/boxed true '[]' >"$T/cand-boxed.jsonl"
 mkdir -p "$T/out-boxed"
 boxed() { # variables and options as for run
@@ -346,6 +348,35 @@ grep -q "AGENT_ENV must not hand GITHUB_TOKEN to the agent" "$T/boxed-bad.log" |
 AGENT_ENV="ANTHROPIC_API_KEY, DEPLOY_KEY" boxed --dry-run 2>"$T/boxed-dry.log" \
   || { cat "$T/boxed-dry.log" >&2; fail "container: dry run failed"; }
 grep -qx "DEPLOY_KEY=prod" "$T/agent-env" || fail "container: variable named in AGENT_ENV not handed over"
+
+# An image that is not here is pulled once, before the first PR. If that fails the run
+# stops: no agent, no comment, no label.
+mkdir -p "$T/out-noimage"
+before="$(calls)"
+if CANDIDATES="$T/cand-boxed.jsonl" MOCK_OUT="$T/out-noimage" AGENT_IMAGE=no-such-image \
+   ANTHROPIC_API_KEY=model-key run 2>"$T/noimage.log"; then
+  fail "container: run with an image that cannot be had succeeded"
+fi
+grep -q "ERROR: agent image no-such-image is neither present nor can it be pulled" "$T/noimage.log" \
+  || fail "container: missing image not explained"
+[[ "$(calls)" == "$before" ]] || fail "container: agent started without an image"
+[[ -z "$(ls -A "$T/out-noimage")" ]] || fail "container: comment or label written without an image"
+CANDIDATES="$T/cand-boxed.jsonl" MOCK_OUT="$T/out-noimage" AGENT_IMAGE=registry/agent-image \
+  ANTHROPIC_API_KEY=model-key run --dry-run 2>"$T/pulled.log" \
+  || { cat "$T/pulled.log" >&2; fail "container: run with a pulled image failed"; }
+grep -qx "pull registry/agent-image" "$STUB_DOCKER_PULLS" || fail "container: missing image not pulled"
+CANDIDATES="$T/cand-boxed.jsonl" MOCK_OUT="$T/out-noimage" AGENT_IMAGE=no-such-image \
+  run --list 2>/dev/null || fail "container: --list needs the image"
+
+# Docker fails to start the container: an error of the run, not a PR for a human.
+if STUB_DOCKER_RC=125 MOCK_OUT="$T/out-noimage" SUMMARY_FILE="$T/nostart.md" boxed 2>"$T/nostart.log"; then
+  fail "container: run succeeded although the container did not start"
+fi
+grep -q "the agent container could not be started (docker exit code 125)" "$T/nostart.log" \
+  || fail "container: failed start not explained"
+grep -q "mock#10.*error" "$T/nostart.md" || fail "container: failed start not in the summary"
+[[ -z "$(ls -A "$T/out-noimage")" ]] || fail "container: comment or label written although the container did not start"
+[[ "$(g log -1 --format=%s renovate/boxed)" == "chore(deps): update dep to v2" ]] || fail "container: push without a container"
 
 AGENT_NETWORK=agent-net boxed 2>"$T/boxed.log" || { cat "$T/boxed.log" >&2; fail "container: run failed"; }
 [[ "$(g log -1 --format=%s renovate/boxed)" == "fix: adapt to dep v2" ]] || fail "container: commit not pushed"

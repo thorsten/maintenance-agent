@@ -220,6 +220,14 @@ if [[ "$LIST_ONLY" != "1" ]]; then
   if [[ -n "$AGENT_IMAGE" ]]; then require_cmd docker; else require_cmd claude; fi
 fi
 adapter_check_env
+# The image is fetched before the first PR. An image that cannot be had stops the run here
+# instead of being reported on every PR as an agent that gave up.
+if [[ -n "$AGENT_IMAGE" && "$LIST_ONLY" != "1" ]] \
+   && ! docker image inspect "$AGENT_IMAGE" >/dev/null 2>&1; then
+  log "Agent image $AGENT_IMAGE is not present here, pulling it"
+  docker pull "$AGENT_IMAGE" >&2 \
+    || die "agent image $AGENT_IMAGE is neither present nor can it be pulled (build it with: docker build -t $AGENT_IMAGE .)"
+fi
 mkdir -p "$WORKDIR"
 # Absolute: the directory is mounted into the agent container and used from other directories.
 WORKDIR="$(cd "$WORKDIR" && pwd)"
@@ -410,6 +418,11 @@ $ci_log
   log "$id: starting agent (max. $MAX_TURNS turns${AGENT_IMAGE:+, in a container of image $AGENT_IMAGE})"
   local out rc=0
   out="$(run_agent "$repo_dir" "$prompt")" || rc=$?
+  # 125 to 127 are Docker's own: the container did not start. That is a fault of the setup,
+  # not a PR a human has to look at, so no comment and no label.
+  if [[ -n "$AGENT_IMAGE" && $rc -ge 125 && $rc -le 127 ]]; then
+    die "$id: the agent container could not be started (docker exit code $rc)"
+  fi
 
   local result status cost turns
   result="$(jq -r '.result // empty' <<<"$out" 2>/dev/null || true)"

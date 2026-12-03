@@ -101,6 +101,8 @@ docker build -t maintenance-agent .
 AGENT_IMAGE=maintenance-agent bin/run.sh --dry-run --pr 'owner/repo#123'
 ```
 
+An image that is not present locally is pulled once before the first PR; if that fails, the run stops with an error. If Docker cannot start the container for a PR (exit codes 125 to 127), that PR counts as an error of the run: it gets no comment and no label and is tried again next time.
+
 For this the orchestrator itself must run where it can call `docker`: on the pipeline's machine, not inside the image. It then needs `git`, `curl`, `jq` and `docker` there, but no Claude Code CLI.
 
 - **GitHub:** set the repository variable `MAINT_AGENT_ISOLATED` to `1`. The workflow then runs `bin/run.sh` on the runner with `AGENT_IMAGE` set.
@@ -168,7 +170,7 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 
 ## Known limitations
 
-- **The container mode (`AGENT_IMAGE`) has not run with a real Docker yet.** The tests replace `docker` with a stub. Try it with `--dry-run` on one PR first. Tools in the container that look up the current user by name (the user id of the orchestrator has no entry in the image) may complain.
+- **The container mode (`AGENT_IMAGE`) has run once for real:** a dry run on one PR with Docker Desktop on macOS. It has not run on a Linux host or in a pipeline yet; the tests replace `docker` with a stub. Try it with `--dry-run` on one PR first. Tools in the container that look up the current user by name (the user id of the orchestrator has no entry in the image) may complain.
 - **Only GitHub has run for real.** The GitLab and Azure DevOps adapters have been checked against sample API responses, not against the platforms themselves. Please do the first run there with `DRY_RUN=1`.
 - Renovate no longer updates a branch automatically once a foreign commit sits on it. This is intended here, so that the agent's work is preserved. If a newer version arrives later, have Renovate recreate the PR via its rebase checkbox.
 - GitHub computes `mergeable` with a delay. A fresh conflict is sometimes only detected in the next run.
