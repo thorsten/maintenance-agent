@@ -1,0 +1,43 @@
+name: Image
+
+# Builds the Docker image when its recipe changes, e.g. on a pull request that raises a pin,
+# and checks that the orchestrator and the Claude Code CLI start in it. Nothing is published.
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/image.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t maintenance-agent .
+
+      - name: Start the orchestrator and the CLI
+        run: |
+          docker run --rm maintenance-agent --version
+          docker run --rm --entrypoint claude maintenance-agent --version
+          docker run --rm --entrypoint composer maintenance-agent --version
