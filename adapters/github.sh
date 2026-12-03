@@ -29,6 +29,8 @@ _gh() {
 
 adapter_list() {
   local scope="${GITHUB_SEARCH_SCOPE:-user:${GITHUB_OWNER}}"
+  # The $-names are GraphQL variables, not shell ones.
+  # shellcheck disable=SC2016
   local query='query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{... on PullRequest{
     number url headRefName baseRefName mergeable isCrossRepository
     labels(first:30){nodes{name}}
