@@ -141,7 +141,7 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 - GitHub computes `mergeable` with a delay. A fresh conflict is sometimes only detected in the next run.
 - At most 100 open PRs (GitHub, GitLab) or 200 (Azure) are considered per run.
 - The image ships Node, PHP 8.5 (build argument `PHP_VERSION`) and the system libraries for headless Chromium, so that end-to-end tests can run (build argument `PLAYWRIGHT_BROWSERS`, e.g. `chromium firefox webkit`). Add other runtimes in the `Dockerfile`.
-- Image tags of Renovate and action versions are not pinned. Fix them before continuous operation.
+- The Renovate image is pinned to a version and digest, the GitHub actions to commit SHAs. Nothing raises them automatically: bump them by hand from time to time. Not pinned are the base image and the npm packages in the `Dockerfile` (Claude Code, Corepack, Playwright) and the runner images of the pipelines.
 
 ## Testing locally
 

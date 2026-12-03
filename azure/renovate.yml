@@ -14,7 +14,7 @@ pool:
   vmImage: ubuntu-latest
 
 steps:
-  # Pin the tag to a fixed version once this is running.
+  # Pinned to version and digest. Raise both together.
   - script: |
       # Hand the filter over only when it is set: an empty value is not "no filter".
       filter=()
@@ -26,7 +26,7 @@ steps:
         -e RENOVATE_CONFIG_FILE -e GITHUB_COM_TOKEN -e LOG_LEVEL \
         "${filter[@]}" \
         -v "$(Build.SourcesDirectory)/renovate:/cfg:ro" \
-        ghcr.io/renovatebot/renovate:latest
+        ghcr.io/renovatebot/renovate:45.12.1@sha256:2b85a6298319d2e1261293e00cec9009cbf47915f69828219e7c87c1b861f8ce
     displayName: Renovate
     env:
       RENOVATE_TOKEN: $(MAINT_AZURE_PAT)

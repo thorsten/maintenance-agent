@@ -19,9 +19,9 @@ build-image:
 
 renovate:
   stage: run
-  # Pin the tag to a fixed version once this is running.
+  # Pinned to version and digest. Raise both together.
   image:
-    name: ghcr.io/renovatebot/renovate:latest
+    name: ghcr.io/renovatebot/renovate:45.12.1@sha256:2b85a6298319d2e1261293e00cec9009cbf47915f69828219e7c87c1b861f8ce
     entrypoint: ['']
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $TASK == "renovate"
