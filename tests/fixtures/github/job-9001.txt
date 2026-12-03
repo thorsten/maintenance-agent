@@ -1,0 +1,7 @@
+2026-12-03T04:17:01.1234567Z ##[group]Run npm test
+2026-12-03T04:17:02.1234567Z > shop@1.0.0 test
+2026-12-03T04:17:05.1234567Z [31mFAIL[0m src/cart.test.ts
+2026-12-03T04:17:05.2234567Z TypeError: _.merge is not a function
+2026-12-03T04:17:06.1234567Z ##[error]Process completed with exit code 1.
+2026-12-03T04:17:07.1234567Z Post job cleanup.
+2026-12-03T04:17:08.1234567Z Cleaning up orphan processes
