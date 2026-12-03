@@ -31,34 +31,45 @@ adapter_list() {
   local scope="${GITHUB_SEARCH_SCOPE:-user:${GITHUB_OWNER}}"
   # The $-names are GraphQL variables, not shell ones.
   # shellcheck disable=SC2016
-  local query='query($q:String!){search(query:$q,type:ISSUE,first:100){nodes{... on PullRequest{
+  local query='query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){
+    pageInfo{hasNextPage endCursor}
+    nodes{... on PullRequest{
     number url headRefName baseRefName mergeable isCrossRepository
     labels(first:30){nodes{name}}
     repository{nameWithOwner url}
     commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}}}'
-  local resp
-  resp="$(jq -n --arg query "$query" --arg q "is:pr is:open archived:false ${scope}" \
-            '{query:$query,variables:{q:$q}}' \
-          | _gh -X POST "$GITHUB_GRAPHQL_URL" -d @-)"
-  if jq -e '.errors' <<<"$resp" >/dev/null; then
-    die "GitHub GraphQL: $(jq -c '.errors' <<<"$resp")"
-  fi
-  jq -c --argjson p "$(branch_prefixes_json)" "$JQ_HAS_PREFIX"'
-    .data.search.nodes[]
-    | select(.number != null and (.isCrossRepository | not))
-    | select(.headRefName | has_prefix($p))
-    | {
-        id: "\(.repository.nameWithOwner)#\(.number)",
-        repo: .repository.nameWithOwner,
-        clone_url: "\(.repository.url).git",
-        source: .headRefName,
-        target: .baseRefName,
-        url: .url,
-        conflict: (.mergeable == "CONFLICTING"),
-        ci_failed: ((.commits.nodes[0].commit.statusCheckRollup.state // "") | IN("FAILURE", "ERROR")),
-        labels: [.labels.nodes[].name],
-        number: .number
-      }' <<<"$resp"
+  local resp prefixes after="" page=1
+  prefixes="$(branch_prefixes_json)"
+  # GitHub's search ends after 1000 results, however many pages are asked for.
+  while :; do
+    resp="$(jq -n --arg query "$query" --arg q "is:pr is:open archived:false ${scope}" \
+              --arg after "$after" \
+              '{query:$query,variables:{q:$q,after:(if $after == "" then null else $after end)}}' \
+            | _gh -X POST "$GITHUB_GRAPHQL_URL" -d @-)" || return 1
+    if jq -e '.errors' <<<"$resp" >/dev/null; then
+      die "GitHub GraphQL: $(jq -c '.errors' <<<"$resp")"
+    fi
+    jq -c --argjson p "$prefixes" "$JQ_HAS_PREFIX"'
+      .data.search.nodes[]
+      | select(.number != null and (.isCrossRepository | not))
+      | select(.headRefName | has_prefix($p))
+      | {
+          id: "\(.repository.nameWithOwner)#\(.number)",
+          repo: .repository.nameWithOwner,
+          clone_url: "\(.repository.url).git",
+          source: .headRefName,
+          target: .baseRefName,
+          url: .url,
+          conflict: (.mergeable == "CONFLICTING"),
+          ci_failed: ((.commits.nodes[0].commit.statusCheckRollup.state // "") | IN("FAILURE", "ERROR")),
+          labels: [.labels.nodes[].name],
+          number: .number
+        }' <<<"$resp" || return 1
+    after="$(jq -r '.data.search.pageInfo | select(.hasNextPage) | .endCursor // empty' <<<"$resp")"
+    [[ -n "$after" ]] || break
+    more_pages "$page" || break
+    page=$((page + 1))
+  done
 }
 
 adapter_ci_log() {
