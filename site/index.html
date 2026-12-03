@@ -71,7 +71,7 @@
 
       <h2>How it works</h2>
       <ol class="steps">
-        <li>Renovate runs at night, finds every repository its token can see and opens the update pull requests. Dependabot pull requests are picked up the same way.</li>
+        <li>Renovate runs at night, finds every repository its token can see and opens the update pull requests. <code>RENOVATE_AUTODISCOVER_FILTER</code> narrows that down to the repositories you name. Dependabot pull requests are picked up the same way.</li>
         <li>A few hours later the agent lists the open update pull requests and keeps those with a merge conflict or a red CI.</li>
         <li>For each of them it clones the repository and starts Claude Code, which rebases, regenerates lockfiles, adapts the code and runs the checks your CI prescribes.</li>
         <li>The commits are pushed to the pull request and the report is posted as a comment. If the agent gets stuck, the pull request gets the label <code>needs-human</code> instead of a push. Every pull request the agent worked on gets the label <code>maintenance-agent</code>.</li>

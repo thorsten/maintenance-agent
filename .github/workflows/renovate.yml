@@ -28,9 +28,17 @@ jobs:
           RENOVATE_TOKEN: ${{ steps.token.outputs.token }}
           RENOVATE_PLATFORM: github
           RENOVATE_CONFIG_FILE: /cfg/config.js
+          # Optional repository variable, e.g. "my-org/app-*,my-org/site".
+          RENOVATE_AUTODISCOVER_FILTER: ${{ vars.RENOVATE_AUTODISCOVER_FILTER }}
           LOG_LEVEL: info
         run: |
+          # Hand the filter over only when it is set: an empty value is not "no filter".
+          filter=()
+          if [[ -n "${RENOVATE_AUTODISCOVER_FILTER:-}" ]]; then
+            filter=(-e RENOVATE_AUTODISCOVER_FILTER)
+          fi
           docker run --rm \
             -e RENOVATE_TOKEN -e RENOVATE_PLATFORM -e RENOVATE_CONFIG_FILE -e LOG_LEVEL \
+            "${filter[@]}" \
             -v "$PWD/renovate:/cfg:ro" \
             ghcr.io/renovatebot/renovate:latest

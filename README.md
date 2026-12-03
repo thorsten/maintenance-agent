@@ -8,7 +8,7 @@ With Renovate, the maintained repos do not need a file of their own. Dependabot 
 
 ## How it works
 
-1. **Renovate** runs at night, uses `autodiscover` to find all repos the token has access to, and opens update PRs. It merges patches and dev dependencies itself when CI is green.
+1. **Renovate** runs at night, uses `autodiscover` to find all repos the token has access to (narrowed down by `RENOVATE_AUTODISCOVER_FILTER`, see [Configuration](#configuration)), and opens update PRs. It merges patches and dev dependencies itself when CI is green.
 2. **The agent** runs a few hours later. `bin/run.sh` uses the platform adapter to fetch all open PRs whose branch starts with `renovate/` or `dependabot/` and that have a conflict or a red CI.
 3. Per PR: clone, fetch the output of the failed CI jobs, start Claude Code headless with `prompts/maintain.md`. The agent rebases, regenerates lockfiles, adapts code and runs the checks that the repo's CI prescribes.
 4. The orchestrator pushes the agent's commits and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push. Every PR the agent worked on gets the label `maintenance-agent`.
@@ -71,6 +71,8 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `AGENT_NAME`, `AGENT_EMAIL` | `maintenance-agent`, `…@noreply.invalid` | Commit identity |
 
 `MAX_PRS` has to be a number.
+
+**Which repos Renovate visits.** By default Renovate opens PRs in every repo its token can see, except archived ones. To narrow that down, set `RENOVATE_AUTODISCOVER_FILTER` to a comma-separated list of patterns matched against the full repo name, e.g. `my-org/app-*,my-org/site`: as a repository variable on GitHub, a CI/CD variable on GitLab, a non-secret pipeline variable on Azure DevOps. Unset means no filter. The variable only limits Renovate: PRs that are already open stay open, and the agent still picks them up. The pattern syntax is Renovate's, see [`autodiscoverFilter`](https://docs.renovatebot.com/self-hosted-configuration/#autodiscoverfilter).
 
 **CI output.** The agent has no access to the platform, so the orchestrator fetches what the failed CI jobs printed and adds it to the task: at most three failed jobs per PR, `CI_LOG_LINES` lines each, ending at the last error line. This needs read access to the logs: `Actions: Read` for the GitHub App, `Build: Read` for the Azure PAT; on GitLab the `api` scope covers it. Without it the agent gets the names of the failed checks at most and has to find the failure by running the checks itself.
 

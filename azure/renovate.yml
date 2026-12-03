@@ -1,4 +1,6 @@
 # Pipeline variables (secret): MAINT_AZURE_PAT, optional GITHUB_COM_TOKEN.
+# Pipeline variable (not secret), optional: RENOVATE_AUTODISCOVER_FILTER, e.g. "my-project/app-*".
+# Azure puts a non-secret variable into the environment of the script by itself.
 trigger: none
 
 schedules:
@@ -14,9 +16,15 @@ pool:
 steps:
   # Pin the tag to a fixed version once this is running.
   - script: |
+      # Hand the filter over only when it is set: an empty value is not "no filter".
+      filter=()
+      if [[ -n "${RENOVATE_AUTODISCOVER_FILTER:-}" ]]; then
+        filter=(-e RENOVATE_AUTODISCOVER_FILTER)
+      fi
       docker run --rm \
         -e RENOVATE_TOKEN -e RENOVATE_PLATFORM -e RENOVATE_ENDPOINT \
         -e RENOVATE_CONFIG_FILE -e GITHUB_COM_TOKEN -e LOG_LEVEL \
+        "${filter[@]}" \
         -v "$(Build.SourcesDirectory)/renovate:/cfg:ro" \
         ghcr.io/renovatebot/renovate:latest
     displayName: Renovate
