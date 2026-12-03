@@ -1,6 +1,10 @@
 # Core image: orchestrator, Claude Code CLI and the common toolchains.
 # Add further runtimes (Python, Go, Java, .NET, another PHP version) here.
-FROM node:26-bookworm-slim
+#
+# Base image, Composer and the npm packages are pinned. Renovate raises the pins: the images
+# through its Dockerfile support, the *_VERSION arguments through the "renovate:" comments
+# above them (preset customManagers:dockerfileVersions in renovate.json).
+FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 
 # PHP comes from the Sury repository: Debian bookworm itself only ships 8.2.
 ARG PHP_VERSION=8.5
@@ -21,10 +25,14 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Debian's composer package would pull in the distribution's PHP again.
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 /usr/bin/composer /usr/local/bin/composer
 
 # Node no longer bundles Corepack (removed in Node 25), so install it from npm.
-RUN npm install -g corepack @anthropic-ai/claude-code \
+# renovate: datasource=npm depName=corepack
+ARG COREPACK_VERSION=0.36.0
+# renovate: datasource=npm depName=@anthropic-ai/claude-code
+ARG CLAUDE_CODE_VERSION=2.1.335
+RUN npm install -g "corepack@${COREPACK_VERSION}" "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
  && corepack enable
 
 # System libraries for headless browsers. End-to-end tests (Playwright and the like) need
@@ -32,7 +40,9 @@ RUN npm install -g corepack @anthropic-ai/claude-code \
 # themselves are installed by the project's own tooling. Several browsers are separated by
 # spaces, e.g. "chromium firefox webkit".
 ARG PLAYWRIGHT_BROWSERS=chromium
-RUN npx --yes playwright@latest install-deps ${PLAYWRIGHT_BROWSERS} \
+# renovate: datasource=npm depName=playwright
+ARG PLAYWRIGHT_VERSION=1.65.2
+RUN npx --yes "playwright@${PLAYWRIGHT_VERSION}" install-deps ${PLAYWRIGHT_BROWSERS} \
  && rm -rf /var/lib/apt/lists/* /root/.npm
 
 COPY --chown=node:node . /opt/maintenance-agent
