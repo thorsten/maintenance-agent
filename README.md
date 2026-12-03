@@ -136,12 +136,12 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 
 ## Known limitations
 
-- **Not yet run against real platforms.** What has been checked is the orchestrator (`tests/smoke.sh`) and the parsing of the API responses against sample data. Please do the first run with `DRY_RUN=1`.
+- **Only GitHub has run for real.** The GitLab and Azure DevOps adapters have been checked against sample API responses, not against the platforms themselves. Please do the first run there with `DRY_RUN=1`.
 - Renovate no longer updates a branch automatically once a foreign commit sits on it. This is intended here, so that the agent's work is preserved. If a newer version arrives later, have Renovate recreate the PR via its rebase checkbox.
 - GitHub computes `mergeable` with a delay. A fresh conflict is sometimes only detected in the next run.
 - At most 100 open PRs (GitHub, GitLab) or 200 (Azure) are considered per run.
 - The image ships Node, PHP 8.5 (build argument `PHP_VERSION`) and the system libraries for headless Chromium, so that end-to-end tests can run (build argument `PLAYWRIGHT_BROWSERS`, e.g. `chromium firefox webkit`). Add other runtimes in the `Dockerfile`.
-- The Renovate image is pinned to a version and digest, the GitHub actions to commit SHAs. Nothing raises them automatically: bump them by hand from time to time. Not pinned are the base image and the npm packages in the `Dockerfile` (Claude Code, Corepack, Playwright) and the runner images of the pipelines.
+- The Renovate image is pinned to a version and digest, the GitHub actions to commit SHAs. Renovate raises the action SHAs and the image in `.gitlab-ci.yml` when it covers this repo. It does not see the image inside the `docker run` lines of `.github/workflows/renovate.yml` and `azure/renovate.yml`: raise those two by hand, together with the third. Not pinned are the base image and the npm packages in the `Dockerfile` (Claude Code, Corepack, Playwright) and the runner images of the pipelines.
 
 ## Testing locally
 
