@@ -40,9 +40,13 @@ adapter_list() {
     [[ -n "$mr" ]] || continue
     pid="$(jq -r '.project_id' <<<"$mr")"
     iid="$(jq -r '.iid' <<<"$mr")"
-    # Pipeline status and conflict flag are only reliable in the single-MR request.
-    detail="$(_gl "$_GL_API/projects/$pid/merge_requests/$iid")"
-    project="$(_gl "$_GL_API/projects/$pid")"
+    # Pipeline status and conflict flag are only reliable in the single-MR request. If it
+    # fails, the MR is left out with a warning; the others are still listed.
+    if ! detail="$(_gl "$_GL_API/projects/$pid/merge_requests/$iid")" \
+       || ! project="$(_gl "$_GL_API/projects/$pid")"; then
+      log "WARNING: project $pid, MR !$iid: details not readable, the MR is left out of this run"
+      continue
+    fi
     jq -c -n --argjson mr "$detail" --argjson proj "$project" '{
         id: "\($proj.path_with_namespace)!\($mr.iid)",
         repo: $proj.path_with_namespace,
@@ -57,6 +61,7 @@ adapter_list() {
         iid: $mr.iid
       }'
   done <<<"$mrs"
+  return 0
 }
 
 adapter_ci_log() {
