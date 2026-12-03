@@ -5,6 +5,20 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.4.0 (2026-12-03)
+
+### Features
+
+- run the agent in a container of its own with AGENT_IMAGE (b5cde2b)
+- **site:** show the version and release date (9b67596)
+- read all pages of open PRs (7723483)
+
+### Fixes
+
+- **prompt:** tell the agent that nothing is pushed after needs-human (3a9b95a)
+- stop the run when the agent container cannot start (ffe71b2)
+- name a PR that is left out because its details cannot be read (31b1c02)
+
 ## 0.3.0 (2026-12-03)
 
 ### Features
