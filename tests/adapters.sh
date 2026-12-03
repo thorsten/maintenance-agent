@@ -194,6 +194,7 @@ route_gitlab() {
     "GET $GL/merge_requests?"*"&page=2")
       cat "$FIX/gitlab/merge_requests-page2.json" ;;
     "GET $GL/projects/"*"/merge_requests/"*)
+      [[ "$url" != "${GL_BROKEN:-none}" ]] || return 1
       id="${url#"$GL/projects/"}"
       cat "$FIX/gitlab/mr-${id%%/*}-${id##*/}.json" ;;
     "GET $GL/projects/42/pipelines/501/jobs?scope%5B%5D=failed&per_page=20")
@@ -237,6 +238,17 @@ eq "$(jq -r '.id' <<<"$out" | paste -sd' ' -)" "acme/shop!7 acme/site!2 acme/sit
   "gitlab: MRs of both pages"
 eq "$(jq -c 'select(.iid == 3) | [.ci_failed, .labels]' <<<"$out")" '[false,["needs-human"]]' \
   "gitlab: MR with a green pipeline"
+
+# An MR whose details cannot be read is left out, loudly, and does not fail the listing,
+# whether it is the last one or not.
+for broken in 42/merge_requests/7 43/merge_requests/2; do
+  reset
+  out="$(GL_BROKEN="$GL/projects/$broken" adapter_list 2>"$T/err")" \
+    || fail "gitlab: one unreadable MR ($broken) failed the listing"
+  eq "$(jq -s 'length' <<<"$out")" "1" "gitlab: MRs listed next to the unreadable $broken"
+  grep -q "WARNING: project ${broken%%/*}, MR !${broken##*/}: details not readable" "$T/err" \
+    || fail "gitlab: unreadable MR $broken not reported"
+done
 
 # The group is part of the path, encoded.
 reset
@@ -299,6 +311,7 @@ route_azure() {
       cat "$FIX/azure/pullrequests-page2.json" ;;
     "GET $AZ/$AZ_PROJ/_apis/git/repositories/"*"/pullRequests/"*"/labels?api-version=7.1")
       id="${url%/labels*}"
+      [[ "${id##*/}" != "${AZ_BROKEN:-none}" ]] || return 1
       cat "$FIX/azure/labels-${id##*/}.json" ;;
     "GET $AZ/$AZ_PROJ/_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/$AZ_PROJ/"*)
       id="${url#*CodeReviewId/"$AZ_PROJ"/}"
@@ -346,6 +359,17 @@ eq "$(calls '/pullrequests?')" "2" "azure: list requests for two pages"
 eq "$(jq -r '.pr_id' <<<"$out" | paste -sd' ' -)" "31 34 35" "azure: PRs of both pages"
 eq "$(jq -c 'select(.pr_id == 35) | [.ci_failed, .labels]' <<<"$out")" '[false,["needs-human"]]' \
   "azure: PR with a green build"
+
+# A PR whose labels cannot be read is left out, loudly, and does not fail the listing,
+# whether it is the last one or not.
+for broken in 31 34; do
+  reset
+  listed="$(AZ_BROKEN="$broken" adapter_list 2>"$T/err")" \
+    || fail "azure: one PR without readable labels ($broken) failed the listing"
+  eq "$(jq -s 'length' <<<"$listed")" "1" "azure: PRs listed next to the unreadable $broken"
+  grep -q "WARNING: PR $broken in .*: labels not readable" "$T/err" \
+    || fail "azure: PR $broken without readable labels not reported"
+done
 
 # The project is part of the path, encoded.
 reset

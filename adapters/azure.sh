@@ -52,7 +52,12 @@ adapter_list() {
     repo_id="$(jq -r '.repository.id' <<<"$pr")"
     id="$(jq -r '.pullRequestId' <<<"$pr")"
 
-    labels="$(_az "$AZURE_DEVOPS_URL/$proj_id/_apis/git/repositories/$repo_id/pullRequests/$id/labels?$_AZ_V")"
+    # Without its labels a PR is left out with a warning, the others are still listed: taking
+    # it for unlabelled could start the agent on a PR that carries the handover label.
+    if ! labels="$(_az "$AZURE_DEVOPS_URL/$proj_id/_apis/git/repositories/$repo_id/pullRequests/$id/labels?$_AZ_V")"; then
+      log "WARNING: PR $id in $(jq -r '.repository.name' <<<"$pr"): labels not readable, the PR is left out of this run"
+      continue
+    fi
     # Build validation runs through branch policies; "rejected" means the build is red.
     evals="$(_az "$AZURE_DEVOPS_URL/$proj_id/_apis/policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/$proj_id/$id&api-version=7.1-preview.1" \
              || echo '{"value":[]}')"
@@ -78,6 +83,7 @@ adapter_list() {
           pr_id: $pr.pullRequestId
         }'
   done <<<"$prs"
+  return 0
 }
 
 _az_pr_url() {
