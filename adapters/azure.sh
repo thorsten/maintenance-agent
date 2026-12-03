@@ -31,12 +31,20 @@ adapter_list() {
     base="$AZURE_DEVOPS_URL/$(urlencode "$AZURE_DEVOPS_PROJECT")"
   fi
 
-  local prs pr proj_id repo_id id labels evals
-  prs="$(_az "$base/_apis/git/pullrequests?searchCriteria.status=active&\$top=200&$_AZ_V" \
-         | jq -c --argjson p "$(branch_prefixes_json)" "$JQ_HAS_PREFIX"'
-             .value[]
-             | select(.sourceRefName | sub("^refs/heads/"; "") | has_prefix($p))
-             | select(.forkSource == null)')"
+  local prs="" chunk prefixes page=1 pr proj_id repo_id id labels evals
+  prefixes="$(branch_prefixes_json)"
+  # A page that is not full is the last one.
+  while :; do
+    chunk="$(_az "$base/_apis/git/pullrequests?searchCriteria.status=active&\$top=200&\$skip=$(( (page - 1) * 200 ))&$_AZ_V")" \
+      || return 1
+    prs+="$(jq -c --argjson p "$prefixes" "$JQ_HAS_PREFIX"'
+              .value[]
+              | select(.sourceRefName | sub("^refs/heads/"; "") | has_prefix($p))
+              | select(.forkSource == null)' <<<"$chunk")"$'\n' || return 1
+    [[ "$(jq '.value | length' <<<"$chunk")" == "200" ]] || break
+    more_pages "$page" || break
+    page=$((page + 1))
+  done
 
   while IFS= read -r pr; do
     [[ -n "$pr" ]] || continue

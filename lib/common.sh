@@ -62,6 +62,17 @@ branch_prefixes_json() {
 # shellcheck disable=SC2034,SC2016
 JQ_HAS_PREFIX='def has_prefix($ps): . as $b | any($ps[]; . as $x | $b | startswith($x));'
 
+# adapter_list reads the open PRs page by page. This bounds the number of pages, as a guard
+# against an API that never reports the last one.
+ADAPTER_MAX_PAGES=50
+
+# more_pages <page>: true while adapter_list may read another page after page <page>.
+more_pages() {
+  (( $1 < ADAPTER_MAX_PAGES )) && return 0
+  log "WARNING: stopped listing after $1 pages, further open PRs are not considered"
+  return 1
+}
+
 # log_excerpt <lines> [marker]: reads a CI log on stdin and prints its last <lines> lines.
 # With a marker (awk regex) the excerpt ends at the last line matching it: after the error,
 # CI logs go on with clean-up steps that say nothing about the failure. Leading timestamps

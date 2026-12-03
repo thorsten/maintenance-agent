@@ -22,12 +22,19 @@ adapter_list() {
     base="$_GL_API/groups/$(urlencode "$GITLAB_GROUP")/merge_requests"
   fi
 
-  local mrs mr pid iid detail project
-  mrs="$(_gl "$base?state=opened&scope=all&per_page=100" \
-         | jq -c --argjson p "$(branch_prefixes_json)" "$JQ_HAS_PREFIX"'
-             .[]
-             | select(.source_branch | has_prefix($p))
-             | select(.source_project_id == .target_project_id)')"
+  local mrs="" chunk prefixes page=1 mr pid iid detail project
+  prefixes="$(branch_prefixes_json)"
+  # A page that is not full is the last one.
+  while :; do
+    chunk="$(_gl "$base?state=opened&scope=all&per_page=100&page=$page")" || return 1
+    mrs+="$(jq -c --argjson p "$prefixes" "$JQ_HAS_PREFIX"'
+              .[]
+              | select(.source_branch | has_prefix($p))
+              | select(.source_project_id == .target_project_id)' <<<"$chunk")"$'\n' || return 1
+    [[ "$(jq 'length' <<<"$chunk")" == "100" ]] || break
+    more_pages "$page" || break
+    page=$((page + 1))
+  done
 
   while IFS= read -r mr; do
     [[ -n "$mr" ]] || continue
