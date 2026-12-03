@@ -74,6 +74,8 @@ The changelog is generated from these messages (`scripts/release.sh`), so type a
 These properties are intentional. Do not weaken them, not even "temporarily":
 
 - The agent never pushes or merges. Only the orchestrator pushes, only with `--force-with-lease` against the cloned state, only to the PR's source branch.
+- Once the agent has run, its working copy is untrusted: it could write to `.git/config` and the hooks. The orchestrator runs no git command in there after that. It fetches the result into a repository of its own (`result_dir` in `bin/run.sh`) and pushes from that one. Do not add a `git -C "$repo_dir"` call after the agent run.
+- With `AGENT_IMAGE` the agent container gets the working copy and the variables named in `AGENT_ENV`, nothing else. Do not mount further paths or the Docker socket into it, do not pass the environment wholesale, and keep the check that refuses `SECRET_VARS` in `AGENT_ENV`.
 - Platform tokens never end up in remote URLs, `.git/config`, logs or the environment of the `claude` process. Git auth goes exclusively through `git_auth`. A new token variable belongs in `SECRET_VARS` in `bin/run.sh` right away.
 - The agent gets no platform access. What it needs from the platform (the output of failed CI jobs) is fetched by the orchestrator through `adapter_ci_log` and handed over as text, marked as data.
 - At most one agent run per PR (detected via `AGENT_EMAIL` on the last commit), after that `needs-human`.

@@ -20,8 +20,11 @@ git clone --quiet "$T/origin.git" "$T/seed" 2>/dev/null
   git config user.name seed; git config user.email seed@example.com
   echo '{"dep":"1.0.0"}' >manifest.json
   git add . && git commit --quiet -m "init" && git push --quiet origin main
+  # hostile, moved and boxed are not among the candidates of the full run: each has a
+  # candidate file of its own further down.
   for b in renovate/ok renovate/stuck renovate/tried renovate/clean \
-           dependabot/npm_and_yarn/dep-2.0.0 feature/red; do
+           dependabot/npm_and_yarn/dep-2.0.0 feature/red \
+           renovate/hostile renovate/moved renovate/boxed; do
     git checkout --quiet -b "$b" main
     echo "{\"dep\":\"2.0.0\",\"b\":\"$b\"}" >manifest.json
     git commit --quiet -am "chore(deps): update dep to v2"
@@ -60,10 +63,20 @@ echo call >>"$STUB_CALLS"
 if [[ -n "${GITHUB_TOKEN:-}${GITLAB_TOKEN:-}${AZURE_DEVOPS_PAT:-}" ]]; then
   echo "token visible in the agent process" >&2; exit 97
 fi
+[[ -z "${STUB_ENV:-}" ]] || env >"$STUB_ENV"
 branch="$(git rev-parse --abbrev-ref HEAD)"
-if [[ "$branch" == "renovate/ok" || "$branch" == dependabot/* ]]; then
+if [[ "$branch" =~ ^(renovate/(ok|hostile|moved|boxed)|dependabot/.*)$ ]]; then
   echo "adapted" >adapted.txt
   git add adapted.txt && git commit --quiet -m "fix: adapt to dep v2"
+  if [[ "$branch" == "renovate/hostile" ]]; then
+    # Everything a push from this working copy would run or follow.
+    printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$STUB_MARK" >.git/hooks/pre-push
+    chmod +x .git/hooks/pre-push
+    git config remote.origin.pushurl "$STUB_MARK.git"
+    git config core.sshCommand "touch $STUB_MARK"
+    git config core.fsmonitor "touch $STUB_MARK"
+  fi
+  [[ "$branch" != "renovate/moved" ]] || git checkout --quiet -b elsewhere
   jq -n '{result:"STATUS: fixed\n\n**Update:** dep 1.0.0 -> 2.0.0",total_cost_usd:0.42,num_turns:7}'
 else
   jq -n '{result:"STATUS: needs-human\n\n**Please look at:** unclear",total_cost_usd:0.10499999999999998,num_turns:3}'
@@ -77,7 +90,7 @@ run() { # extra variables are passed in the environment of the caller, options a
   # ENV_FILE is empty by default, so a real .env of the developer is not loaded.
   PATH="$T/bin:$PATH" \
   PLATFORM=mock ADAPTER_FILE="$ROOT/tests/mock-adapter.sh" \
-  MOCK_CANDIDATES="$T/candidates.jsonl" \
+  MOCK_CANDIDATES="${CANDIDATES:-$T/candidates.jsonl}" \
   WORKDIR="$T/work" GITHUB_TOKEN=secret ENV_FILE="${ENV_FILE-}" \
     "$ROOT/bin/run.sh" "$@"
 }
@@ -265,6 +278,97 @@ grep -q "hunter2" "$T/env-bad.log" && fail "env file: line content was logged"
 if MOCK_OUT="$T/out-env" run --list --env-file "$T/missing" 2>/dev/null; then
   fail "env file: missing file did not fail"
 fi
+
+# --- What the agent leaves in .git is not trusted -----------------------------
+# Hooks and config of the working copy must play no part in the push: it is made with the
+# token, from a repository of the orchestrator's own.
+cand 8 renovate/hostile true '[]' >"$T/cand-hostile.jsonl"
+mkdir -p "$T/out-hostile"
+CANDIDATES="$T/cand-hostile.jsonl" MOCK_OUT="$T/out-hostile" STUB_MARK="$T/planted" run
+[[ "$(g log -1 --format=%s renovate/hostile)" == "fix: adapt to dep v2" ]] \
+  || fail "planted hook and config: the push did not reach the PR branch"
+[[ ! -e "$T/planted" && ! -e "$T/planted.git" ]] || fail "planted hook and config: something of it was used"
+grep -q "changes pushed" "$T/out-hostile/comment-8.md" || fail "planted hook and config: comment"
+
+# The branch the agent ends on is read without trusting the working copy either.
+cand 9 renovate/moved true '[]' >"$T/cand-moved.jsonl"
+mkdir -p "$T/out-moved"
+CANDIDATES="$T/cand-moved.jsonl" MOCK_OUT="$T/out-moved" run
+grep -q "switched branches (elsewhere), nothing was pushed" "$T/out-moved/comment-9.md" \
+  || fail "switched branch: not reported"
+[[ "$(g log -1 --format=%s renovate/moved)" == "chore(deps): update dep to v2" ]] || fail "switched branch: push happened"
+[[ "$(cat "$T/out-moved/label-9")" == $'maintenance-agent\nneeds-human' ]] || fail "switched branch: labels"
+
+# --- Agent in a container of its own -----------------------------------------
+# Stands in for Docker: starts the Claude stub in the mounted directory, with the
+# environment the container would get and nothing of the orchestrator's.
+cat >"$T/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+if [[ "$1 $2" == "image inspect" ]]; then [[ "$3" == "agent-image" ]]; exit; fi
+[[ "$1" == "run" ]] || { echo "docker stub: unknown command $1" >&2; exit 64; }
+shift
+printf '%s\n' "$@" >"$STUB_DOCKER_ARGS"
+envs=() dir=""
+while (( $# > 0 )); do
+  case "$1" in
+    -e)
+      if [[ "$2" == *=* ]]; then envs+=("$2"); elif [[ -n "${!2+x}" ]]; then envs+=("$2=${!2}"); fi
+      shift 2 ;;
+    -v) dir="${2%%:*}"; shift 2 ;;
+    --entrypoint) [[ "$2" == "claude" ]] || exit 64; shift 2 ;;
+    -w|--user|--network|--cap-drop|--security-opt) shift 2 ;;
+    --rm|--init) shift ;;
+    -*) echo "docker stub: unknown option $1" >&2; exit 64 ;;
+    *) break ;;
+  esac
+done
+shift # the image
+cd "$dir" || exit 64
+exec env -i PATH="$PATH" STUB_CALLS="$STUB_CALLS" STUB_ENV="${STUB_ENV:-}" "${envs[@]}" "$STUB_CLAUDE" "$@"
+STUB
+chmod +x "$T/bin/docker"
+export STUB_DOCKER_ARGS="$T/docker-args" STUB_CLAUDE="$T/bin/claude"
+cand 10 renovate/boxed true '[]' >"$T/cand-boxed.jsonl"
+mkdir -p "$T/out-boxed"
+boxed() { # variables and options as for run
+  CANDIDATES="$T/cand-boxed.jsonl" MOCK_OUT="$T/out-boxed" AGENT_IMAGE=agent-image \
+  ANTHROPIC_API_KEY=model-key DEPLOY_KEY=prod STUB_ENV="$T/agent-env" run "$@"
+}
+dargs() { grep -qx -- "$1" "$STUB_DOCKER_ARGS"; }
+
+# AGENT_ENV names what the container gets; a platform token cannot be named.
+before="$(calls)"
+if AGENT_ENV="ANTHROPIC_API_KEY,GITHUB_TOKEN" boxed --dry-run 2>"$T/boxed-bad.log"; then
+  fail "container: AGENT_ENV with a platform token accepted"
+fi
+grep -q "AGENT_ENV must not hand GITHUB_TOKEN to the agent" "$T/boxed-bad.log" || fail "container: refusal not explained"
+[[ "$(calls)" == "$before" ]] || fail "container: agent started despite the refusal"
+AGENT_ENV="ANTHROPIC_API_KEY, DEPLOY_KEY" boxed --dry-run 2>"$T/boxed-dry.log" \
+  || { cat "$T/boxed-dry.log" >&2; fail "container: dry run failed"; }
+grep -qx "DEPLOY_KEY=prod" "$T/agent-env" || fail "container: variable named in AGENT_ENV not handed over"
+
+AGENT_NETWORK=agent-net boxed 2>"$T/boxed.log" || { cat "$T/boxed.log" >&2; fail "container: run failed"; }
+[[ "$(g log -1 --format=%s renovate/boxed)" == "fix: adapt to dep v2" ]] || fail "container: commit not pushed"
+[[ "$(g log -1 --format=%ae renovate/boxed)" == "maintenance-agent@noreply.invalid" ]] || fail "container: wrong author"
+grep -q "in a container of image agent-image" "$T/boxed.log" || fail "container: not logged"
+dargs "agent-image" || fail "container: image"
+dargs "$(id -u):$(id -g)" || fail "container: not started as the user of the orchestrator"
+dargs "$T/work/pr\.[A-Za-z0-9]*/repo:/workspace" || fail "container: working copy not mounted by its absolute path"
+{ dargs "--network" && dargs "agent-net"; } || fail "container: AGENT_NETWORK"
+dargs "ANTHROPIC_API_KEY" || fail "container: model key not handed over by name"
+# Everything before the prompt, which is the argument after -p.
+! sed '/^-p$/,$d' "$STUB_DOCKER_ARGS" | grep -q "model-key\|GITHUB_TOKEN\|DEPLOY_KEY\|prod" \
+  || fail "container: a secret or its value is among the docker arguments"
+grep -qx "ANTHROPIC_API_KEY=model-key" "$T/agent-env" || fail "container: agent without the model key"
+grep -qx "HOME=/tmp" "$T/agent-env" || fail "container: home directory"
+! grep -q "^GITHUB_TOKEN=\|^DEPLOY_KEY=\|^MOCK_OUT=" "$T/agent-env" \
+  || fail "container: the agent sees variables of the orchestrator"
+
+# The doctor asks for docker instead of the CLI.
+boxed --doctor 2>"$T/boxed-doctor.log" || fail "container: --doctor failed on a working setup"
+grep -q "ok: program docker" "$T/boxed-doctor.log" || fail "container: --doctor does not check docker"
+grep -q "ok: agent image agent-image is present" "$T/boxed-doctor.log" || fail "container: --doctor does not check the image"
+! grep -q "program claude" "$T/boxed-doctor.log" || fail "container: --doctor asks for the CLI"
 
 # --- Doctor ------------------------------------------------------------------
 mkdir -p "$T/out-doctor"
