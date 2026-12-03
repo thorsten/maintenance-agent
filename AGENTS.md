@@ -64,7 +64,7 @@ git config core.hooksPath .githooks
 
 Check that `git config core.hooksPath` returns `.githooks` before you commit, and never bypass the hook with `--no-verify`.
 
-The changelog is generated from these messages (`scripts/release.sh`), so type and subject matter: `feat` and `fix` end up in `CHANGELOG.md`, written for someone who runs the agent. Mark a breaking change with `!` after the type or a `BREAKING CHANGE:` footer; the README section "Releases" lists what counts as breaking. Do not edit `VERSION` or the released sections of `CHANGELOG.md` by hand.
+The changelog is generated from these messages (`scripts/release.sh`), so type and subject matter: `feat` and `fix` end up in `CHANGELOG.md`, written for someone who runs the agent. Mark a breaking change with `!` after the type or a `BREAKING CHANGE:` footer; the README section "Releases" lists what counts as breaking. Do not edit `VERSION`, the released sections of `CHANGELOG.md` or the release line of the website (`id="release"` in `site/index.html`) by hand: `scripts/release.sh` writes them.
 
 ## Security invariants
 
