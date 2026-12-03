@@ -173,7 +173,7 @@ A breaking change is one that requires action from someone who runs the agent or
 
 ```bash
 scripts/release.sh --dry-run 0.2.0   # show the changelog section, change nothing
-scripts/release.sh 0.2.0             # checks, VERSION, CHANGELOG.md, commit, tag
+scripts/release.sh 0.2.0             # checks, VERSION, CHANGELOG.md, website, commit, tag
 git push origin main v0.2.0          # publishing stays a manual step
 ```
 

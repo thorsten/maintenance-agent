@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Cuts a release: runs the checks, sets VERSION, writes the section in CHANGELOG.md from the
-# commit messages since the last tag, commits and tags. It does not push.
+# commit messages since the last tag, puts version and date on the website (site/index.html),
+# commits and tags. It does not push.
 #
 # Usage: scripts/release.sh [--dry-run] <version>     e.g. scripts/release.sh 0.2.0
 #   --dry-run   print the changelog section and change nothing
@@ -20,6 +21,10 @@ for arg in "$@"; do
     *) [[ -z "$version" ]] || die "more than one version given"; version="$arg" ;;
   esac
 done
+
+SITE=site/index.html
+# The line of the website that shows the release. Only its version and date are replaced.
+SITE_RELEASE='Version [0-9.]+, released on <time datetime="[^"]*">[^<]*</time>'
 
 semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 [[ "$version" =~ $semver ]] || die "usage: scripts/release.sh [--dry-run] <version>, e.g. 0.2.0"
@@ -67,7 +72,7 @@ changelog_section() {
     fi
   done < <(git rev-list --no-merges "$range")
 
-  printf '## %s (%s)\n' "$version" "$(date -u +%Y-%m-%d)"
+  printf '## %s (%s)\n' "$version" "$today"
   if [[ -z "$breaking$features$fixes" ]]; then
     printf '\nNo user-facing changes.\n'
     return 0
@@ -77,6 +82,7 @@ changelog_section() {
   [[ -z "$fixes" ]] || printf '\n### Fixes\n\n%s' "$fixes"
 }
 
+today="$(date -u +%Y-%m-%d)"
 last="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
 section="$(changelog_section "$version" "${last:+$last..}HEAD")"
 
@@ -87,6 +93,8 @@ fi
 
 [[ "$(git rev-parse --abbrev-ref HEAD)" == "main" ]] || die "releases are cut on main"
 [[ -z "$(git status --porcelain)" ]] || die "the working tree is not clean"
+grep -Eq "id=\"release\">$SITE_RELEASE" "$SITE" \
+  || die "$SITE has no release line: <p ... id=\"release\">Version ..., released on <time ...>"
 
 tmp="$(mktemp)"
 section_file="$(mktemp)"
@@ -111,7 +119,16 @@ awk -v file="$section_file" '
   END { if (!placed) { print ""; section() } }' CHANGELOG.md >"$tmp"
 cat "$tmp" >CHANGELOG.md
 
-git add VERSION CHANGELOG.md
+# The website shows the date in words, e.g. "3 December 2026".
+months=(January February March April May June July August September October November December)
+IFS=- read -r year month day <<<"$today"
+awk -v pattern="$SITE_RELEASE" \
+    -v line="Version $version, released on <time datetime=\"$today\">$((10#$day)) ${months[10#$month - 1]} $year</time>" '
+  /id="release">/ { sub(pattern, line) }
+  { print }' "$SITE" >"$tmp"
+cat "$tmp" >"$SITE"
+
+git add VERSION CHANGELOG.md "$SITE"
 git commit --quiet -m "chore(release): $version"
 git tag -a "v$version" -m "v$version"
 

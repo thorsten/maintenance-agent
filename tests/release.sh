@@ -50,6 +50,15 @@ grep -q "FAILED: boom" "$T/broken.log" || fail "output of the failing smoke test
 [[ -z "$(g tag)" && "$(cat "$R/VERSION")" == "0.0.0" ]] || fail "failed release left traces"
 g reset --quiet --hard HEAD~1
 
+# Without the release line on the website there is nothing to update: refused, no traces.
+sed -i.bak 's/ id="release"//' "$R/site/index.html" && rm "$R/site/index.html.bak"
+g commit --quiet -am "feat(site): drop the release line"
+if release 0.1.0 2>"$T/site.log"; then fail "release without a release line on the website"; fi
+grep -q "has no release line" "$T/site.log" || fail "missing release line not named"
+[[ -z "$(g tag)" && "$(cat "$R/VERSION")" == "0.0.0" && -z "$(g status --porcelain)" ]] \
+  || fail "refused release left traces"
+g reset --quiet --hard HEAD~1
+
 # --- Dry run -----------------------------------------------------------------
 release --dry-run 0.1.0 >"$T/dry.md"
 grep -q "^## 0.1.0 (" "$T/dry.md" || fail "dry run: no section"
@@ -64,6 +73,16 @@ release 0.1.0 2>/dev/null
 [[ "$(g rev-parse 'v0.1.0^{commit}')" == "$(g rev-parse HEAD)" ]] || fail "tag not on the release commit"
 [[ -z "$(g status --porcelain)" ]] || fail "tree not clean after the release"
 [[ "$("$R/bin/run.sh" --version)" == "maintenance-agent 0.1.0" ]] || fail "--version does not show the release"
+
+# The website shows the version and the date, once, and the rest of the line is kept.
+today="$(date -u +%Y-%m-%d)"
+site_line="$(grep 'id="release"' "$R/site/index.html")"
+[[ "$(grep -c 'id="release"' "$R/site/index.html")" == "1" ]] || fail "website: release line count"
+[[ "$site_line" == *">Version 0.1.0, released on <time datetime=\"$today\">"* ]] \
+  || fail "website: version or date not set: $site_line"
+[[ "$site_line" =~ \>[1-9][0-9]?\ [A-Z][a-z]+\ ${today%%-*}\</time\>\.\ \<a\ href= ]] \
+  || fail "website: date in words or rest of the line: $site_line"
+g show --stat --format= HEAD | grep -q "site/index.html" || fail "website not part of the release commit"
 
 section() { # heading: prints the entries below it
   awk -v h="### $1" '$0 == h { on = 1; next } /^##/ { on = 0 } on' "$R/CHANGELOG.md"
@@ -83,6 +102,7 @@ commit -m "fix: second round"
 commit -m "chore: nothing to see"
 release 0.1.1 2>/dev/null
 [[ "$(grep -n '^## ' "$R/CHANGELOG.md" | head -n 1)" == *"## 0.1.1 ("* ]] || fail "newest section not on top"
+grep -q 'id="release">Version 0.1.1, released on ' "$R/site/index.html" || fail "website: second release not shown"
 [[ "$(grep -c '^## ' "$R/CHANGELOG.md")" == "2" ]] || fail "changelog: section count"
 [[ "$(grep -c "first version" "$R/CHANGELOG.md")" == "1" ]] || fail "changelog: old commits listed again"
 [[ "$(grep -c "chore(release)" "$R/CHANGELOG.md")" == "0" ]] || fail "changelog: release commit listed"
