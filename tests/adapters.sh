@@ -74,7 +74,7 @@ route_github() {
       cat "$FIX/github/check-runs.json" ;;
     "GET https://api.github.com/repos/acme/shop/actions/jobs/9001/logs")
       [[ -z "${GH_NO_LOGS:-}" ]] || return 1
-      cat "$FIX/github/job-9001.log" ;;
+      cat "$FIX/github/job-9001.txt" ;;
     "GET https://api.github.com/repos/acme/shop/check-runs/"*"/annotations")
       cat "$FIX/github/annotations.json" ;;
     "POST https://api.github.com/repos/acme/shop/issues/12/comments") echo '{}' ;;
