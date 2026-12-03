@@ -11,7 +11,7 @@ With Renovate, the maintained repos do not need a file of their own. Dependabot 
 1. **Renovate** runs at night, uses `autodiscover` to find all repos the token has access to (narrowed down by `RENOVATE_AUTODISCOVER_FILTER`, see [Configuration](#configuration)), and opens update PRs. It merges patches and dev dependencies itself when CI is green.
 2. **The agent** runs a few hours later. `bin/run.sh` uses the platform adapter to fetch all open PRs whose branch starts with `renovate/` or `dependabot/` and that have a conflict or a red CI.
 3. Per PR: clone, fetch the output of the failed CI jobs, start Claude Code headless with `prompts/maintain.md`. The agent rebases, regenerates lockfiles, adapts code and runs the checks that the repo's CI prescribes.
-4. The orchestrator pushes the agent's commits and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push. Every PR the agent worked on gets the label `maintenance-agent`.
+4. The orchestrator fetches the agent's commits into a repository of its own, pushes them from there and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push. Every PR the agent worked on gets the label `maintenance-agent`.
 
 Every run ends with a summary table (PR, outcome, turns, cost) in the log; on GitHub it also appears as the job summary. `ONLY_PR` targets a single PR, for example via the inputs of a manual workflow run. It does not override the other rules: a PR with the label `needs-human` or without conflict and red CI is still skipped.
 
@@ -70,6 +70,9 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `ENV_FILE` | `.env` next to `bin/` | File with `KEY=VALUE` lines that is loaded at start. Empty: load none |
 | `SUMMARY_FILE` | – | File the Markdown summary of the run (PR, outcome, turns, cost) is appended to |
 | `AGENT_NAME`, `AGENT_EMAIL` | `maintenance-agent`, `…@noreply.invalid` | Commit identity |
+| `AGENT_IMAGE` | – | Docker image the agent runs in, as a container of its own, see [Agent in a container of its own](#agent-in-a-container-of-its-own). Empty: the agent is a process of the orchestrator |
+| `AGENT_NETWORK` | – | Docker network of the agent container. Empty: Docker's default network |
+| `AGENT_ENV` | `ANTHROPIC_API_KEY,` `ANTHROPIC_AUTH_TOKEN,` `CLAUDE_CODE_OAUTH_TOKEN,` `ANTHROPIC_BASE_URL,` `ANTHROPIC_MODEL` | Comma-separated names of the variables the agent container gets. Nothing else of the environment reaches it, and a platform token cannot be named here |
 
 `MAX_PRS` has to be a number.
 
@@ -80,6 +83,33 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 Model access: `ANTHROPIC_API_KEY`, or pass the usual Claude Code variables for Bedrock, Vertex or Foundry through to the container. Platform-specific variables are listed at the top of the respective adapter file.
 
 Repo specifics belong in a `CLAUDE.md` in the respective repo. The agent reads it but does not need it.
+
+## Agent in a container of its own
+
+By default the orchestrator starts Claude Code as a process next to itself. The platform token is removed from that process's environment, but both run as the same user on the same file system: an agent that is talked into it by a malicious package could still look for the token.
+
+With `AGENT_IMAGE` the orchestrator starts the agent with `docker run` instead, in a container that gets
+
+- the working copy of the one PR, mounted at `/workspace`,
+- the variables named in `AGENT_ENV`, by default the model access only,
+- and nothing else: no platform token, no other variable, no file and no process of the orchestrator.
+
+The container runs as the user of the orchestrator (so both can work on the files), without Linux capabilities and with `no-new-privileges`. The image needs the Claude Code CLI on its `PATH`; the image built from this repo's `Dockerfile` has it.
+
+```bash
+docker build -t maintenance-agent .
+AGENT_IMAGE=maintenance-agent bin/run.sh --dry-run --pr 'owner/repo#123'
+```
+
+For this the orchestrator itself must run where it can call `docker`: on the pipeline's machine, not inside the image. It then needs `git`, `curl`, `jq` and `docker` there, but no Claude Code CLI.
+
+- **GitHub:** set the repository variable `MAINT_AGENT_ISOLATED` to `1`. The workflow then runs `bin/run.sh` on the runner with `AGENT_IMAGE` set.
+- **Azure DevOps:** replace the `docker run … maintenance-agent` step in `azure/agent.yml` with `AGENT_IMAGE=maintenance-agent bin/run.sh`.
+- **GitLab:** the job runs inside the image and has no Docker of its own. It needs a runner with Docker access (Docker-in-Docker or a shell runner) before `AGENT_IMAGE` can be used.
+
+**Network.** The agent needs the model API and the package registries, and it reads changelogs with `WebFetch`, so the container has network access. To limit where it can connect to, create a Docker network that only reaches a filtering proxy and name it in `AGENT_NETWORK`. The proxy and its allowlist are yours to set up; this repo does not ship one.
+
+Model access through Bedrock, Vertex or Foundry: add the variables Claude Code needs for it to `AGENT_ENV`.
 
 ## Command line
 
@@ -131,12 +161,14 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 ## Security
 
 - The agent never merges and does not push itself. The orchestrator does the pushing, with `--force-with-lease` against exactly the state that was cloned.
-- The platform token is neither in the remote URL nor in `.git/config` and is removed from the environment of the agent process. This is hygiene, not a hard sandbox: agent and orchestrator run as the same user in the same container. If you want more, start the agent in a container of its own without a token and with restricted network access.
+- The push does not start from the working copy the agent wrote to. The orchestrator fetches the agent's commits into a repository of its own and pushes from there, so hooks and settings the agent left in `.git` play no part while the token is in use.
+- The platform token is neither in the remote URL nor in `.git/config` and is removed from the environment of the agent process. Without `AGENT_IMAGE` this is hygiene, not a sandbox: agent and orchestrator run as the same user on the same file system. With `AGENT_IMAGE` the agent runs in a [container of its own](#agent-in-a-container-of-its-own) that gets neither the token nor anything else of the orchestrator.
 - The agent installs packages and runs their scripts. The job must therefore not see any deploy or production secrets.
 - Changelogs and package contents are foreign text. The prompt treats them as data; the review remains mandatory nonetheless. Pay particular attention there to changes to tests and CI files.
 
 ## Known limitations
 
+- **The container mode (`AGENT_IMAGE`) has not run with a real Docker yet.** The tests replace `docker` with a stub. Try it with `--dry-run` on one PR first. Tools in the container that look up the current user by name (the user id of the orchestrator has no entry in the image) may complain.
 - **Only GitHub has run for real.** The GitLab and Azure DevOps adapters have been checked against sample API responses, not against the platforms themselves. Please do the first run there with `DRY_RUN=1`.
 - Renovate no longer updates a branch automatically once a foreign commit sits on it. This is intended here, so that the agent's work is preserved. If a newer version arrives later, have Renovate recreate the PR via its rebase checkbox.
 - GitHub computes `mergeable` with a delay. A fresh conflict is sometimes only detected in the next run.

@@ -2,8 +2,8 @@
 # Maintenance agent: platform-neutral orchestrator.
 #
 # Flow per update PR (Renovate/Dependabot) with a conflict or red CI:
-#   clone -> agent works locally (without platform token) -> orchestrator pushes
-#   and comments. Nothing is ever merged.
+#   clone -> agent works locally (without platform token) -> orchestrator fetches the
+#   result into a repository of its own, pushes and comments. Nothing is ever merged.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,8 +32,9 @@ Options (each one overrides the environment variable in brackets):
 Precedence: option, then environment, then env file, then default.
 
 Further variables: BRANCH_PREFIX, MAX_TURNS, NEEDS_HUMAN_LABEL, REPORT_LANGUAGE,
-ALLOWED_TOOLS, SUMMARY_FILE, AGENT_NAME, AGENT_EMAIL. See the README for all of
-them and the header of adapters/<platform>.sh for the platform variables.
+ALLOWED_TOOLS, SUMMARY_FILE, AGENT_NAME, AGENT_EMAIL, AGENT_IMAGE, AGENT_NETWORK,
+AGENT_ENV. See the README for all of them and the header of adapters/<platform>.sh
+for the platform variables.
 
 Examples:
   bin/run.sh --doctor
@@ -114,16 +115,38 @@ ONLY_PR="${ONLY_PR:-}"
 # Optional file the Markdown summary of the run is appended to.
 SUMMARY_FILE="${SUMMARY_FILE:-}"
 WORKDIR="${WORKDIR:-${TMPDIR:-/tmp}/maintenance-agent}"
+# Docker image the agent runs in, as a container of its own: it then shares neither the
+# processes nor the files nor the environment of the orchestrator. Empty: the agent is a
+# process of the orchestrator.
+AGENT_IMAGE="${AGENT_IMAGE:-}"
+# Docker network of the agent container, e.g. one that only reaches a filtering proxy.
+# Empty: Docker's default network.
+AGENT_NETWORK="${AGENT_NETWORK:-}"
+# Comma-separated names of the variables the agent container gets, if they are set. Nothing
+# else of the orchestrator's environment reaches it.
+AGENT_ENV="${AGENT_ENV:-ANTHROPIC_API_KEY,ANTHROPIC_AUTH_TOKEN,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_BASE_URL,ANTHROPIC_MODEL}"
 
 # The agent process does not see these variables.
 SECRET_VARS=(GITHUB_TOKEN GITLAB_TOKEN AZURE_DEVOPS_PAT RENOVATE_TOKEN GITHUB_COM_TOKEN)
+
+AGENT_ENV_VARS=()
+while IFS= read -r v; do
+  [[ -n "$v" ]] || continue
+  [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "AGENT_ENV: '$v' is not a variable name"
+  for s in "${SECRET_VARS[@]}"; do
+    [[ "$v" != "$s" ]] || die "AGENT_ENV must not hand $v to the agent"
+  done
+  AGENT_ENV_VARS+=("$v")
+done < <(jq -rn --arg e "$AGENT_ENV" '$e | split(",")[] | gsub("^\\s+|\\s+$"; "")')
 
 # Checks the setup and reports every problem instead of stopping at the first.
 # Only reads: no clone, no agent run, no push, no comment, no label.
 doctor() {
   local problems=0 c candidates count clone_url
+  local agent_cmd=claude
+  [[ -z "$AGENT_IMAGE" ]] || agent_cmd=docker
   log "maintenance-agent $AGENT_VERSION"
-  for c in git curl jq claude; do
+  for c in git curl jq "$agent_cmd"; do
     if command -v "$c" >/dev/null 2>&1; then
       log "ok: program $c"
     else
@@ -131,6 +154,14 @@ doctor() {
       problems=$((problems + 1))
     fi
   done
+
+  if [[ -n "$AGENT_IMAGE" ]] && command -v docker >/dev/null 2>&1; then
+    if docker image inspect "$AGENT_IMAGE" >/dev/null 2>&1; then
+      log "ok: agent image $AGENT_IMAGE is present"
+    else
+      log "WARNING: agent image $AGENT_IMAGE is not present here, Docker will try to pull it"
+    fi
+  fi
 
   if [[ -r "$PROMPT_FILE" ]]; then
     log "ok: prompt file $PROMPT_FILE"
@@ -185,9 +216,13 @@ if [[ "$DOCTOR" == "1" ]]; then
 fi
 
 require_cmd git curl jq
-[[ "$LIST_ONLY" == "1" ]] || require_cmd claude
+if [[ "$LIST_ONLY" != "1" ]]; then
+  if [[ -n "$AGENT_IMAGE" ]]; then require_cmd docker; else require_cmd claude; fi
+fi
 adapter_check_env
 mkdir -p "$WORKDIR"
+# Absolute: the directory is mounted into the agent container and used from other directories.
+WORKDIR="$(cd "$WORKDIR" && pwd)"
 RESULTS="$(mktemp "$WORKDIR/results.XXXXXX")"
 
 # pr_reason <pr-json>
@@ -258,6 +293,40 @@ finish() {
   for label in "$@"; do
     [[ -z "$label" ]] || adapter_label "$pr" "$label"
   done
+}
+
+# run_agent <repo-dir> <prompt>: starts the Claude Code CLI in the working copy and prints
+# its JSON result. With AGENT_IMAGE it runs in a container of its own that sees the working
+# copy and the variables named in AGENT_ENV, nothing else.
+run_agent() {
+  local repo_dir="$1" prompt="$2" v
+  local cli_args=(-p "$prompt" --max-turns "$MAX_TURNS" --permission-mode acceptEdits
+                  --allowedTools "$ALLOWED_TOOLS" --output-format json)
+  # The identity is also set in the environment: GIT_AUTHOR_* and GIT_COMMITTER_* from the
+  # pipeline would otherwise win over the repo config, and the agent's commits would no
+  # longer be recognised by AGENT_EMAIL.
+  local identity=("GIT_AUTHOR_NAME=$AGENT_NAME" "GIT_AUTHOR_EMAIL=$AGENT_EMAIL"
+                  "GIT_COMMITTER_NAME=$AGENT_NAME" "GIT_COMMITTER_EMAIL=$AGENT_EMAIL")
+
+  if [[ -z "$AGENT_IMAGE" ]]; then
+    local unset_args=()
+    for v in "${SECRET_VARS[@]}"; do unset_args+=(-u "$v"); done
+    (cd "$repo_dir" && env "${unset_args[@]}" "${identity[@]}" claude "${cli_args[@]}" </dev/null)
+    return
+  fi
+
+  # Same user as the orchestrator, so both can work on the files of the working copy. The
+  # home directory is one inside the container: that user has none in the image.
+  local docker_args=(run --rm --init --user "$(id -u):$(id -g)"
+                     --cap-drop ALL --security-opt no-new-privileges
+                     -v "$repo_dir:/workspace" -w /workspace -e HOME=/tmp)
+  [[ -z "$AGENT_NETWORK" ]] || docker_args+=(--network "$AGENT_NETWORK")
+  for v in "${identity[@]}"; do docker_args+=(-e "$v"); done
+  # By name only: the values do not show up in the process list.
+  for v in ${AGENT_ENV_VARS[@]+"${AGENT_ENV_VARS[@]}"}; do
+    [[ -z "${!v+x}" ]] || docker_args+=(-e "$v")
+  done
+  docker "${docker_args[@]}" --entrypoint claude "$AGENT_IMAGE" "${cli_args[@]}" </dev/null
 }
 
 process_pr() {
@@ -338,22 +407,9 @@ $ci_log
 </ci-output>"
   fi
 
-  local unset_args=() v
-  for v in "${SECRET_VARS[@]}"; do unset_args+=(-u "$v"); done
-
-  log "$id: starting agent (max. $MAX_TURNS turns)"
+  log "$id: starting agent (max. $MAX_TURNS turns${AGENT_IMAGE:+, in a container of image $AGENT_IMAGE})"
   local out rc=0
-  # The identity is also set in the environment: GIT_AUTHOR_* and GIT_COMMITTER_* from the
-  # pipeline would otherwise win over the repo config, and the agent's commits would no
-  # longer be recognised by AGENT_EMAIL.
-  out="$(cd "$repo_dir" && env "${unset_args[@]}" \
-          GIT_AUTHOR_NAME="$AGENT_NAME" GIT_AUTHOR_EMAIL="$AGENT_EMAIL" \
-          GIT_COMMITTER_NAME="$AGENT_NAME" GIT_COMMITTER_EMAIL="$AGENT_EMAIL" \
-          claude -p "$prompt" \
-          --max-turns "$MAX_TURNS" \
-          --permission-mode acceptEdits \
-          --allowedTools "$ALLOWED_TOOLS" \
-          --output-format json </dev/null)" || rc=$?
+  out="$(run_agent "$repo_dir" "$prompt")" || rc=$?
 
   local result status cost turns
   result="$(jq -r '.result // empty' <<<"$out" 2>/dev/null || true)"
@@ -362,24 +418,34 @@ $ci_log
   turns="$(jq -r '.num_turns // empty' <<<"$out" 2>/dev/null || true)"
   status="$(printf '%s\n' "$result" | sed -n 's/^STATUS:[[:space:]]*\([a-z-]*\).*/\1/p' | head -n1)"
 
-  local after branch pushed=0 note=""
-  after="$(git -C "$repo_dir" rev-parse HEAD)"
-  branch="$(git -C "$repo_dir" rev-parse --abbrev-ref HEAD)"
+  # The agent could write to all of the working copy, including .git/config and the hooks.
+  # From here on the orchestrator runs no git command in there: it fetches the result into a
+  # repository of its own and pushes from that one. Nothing the agent left behind is
+  # executed or consulted while the token is in play.
+  local result_dir="$work/result.git" after="" branch="" pushed=0 note=""
+  git init --quiet --bare "$result_dir"
+  if git -C "$result_dir" fetch --quiet "$repo_dir" "+HEAD:refs/agent/head" 2>/dev/null; then
+    after="$(git -C "$result_dir" rev-parse refs/agent/head)"
+    branch="$(git -C "$result_dir" ls-remote --symref "$repo_dir" HEAD 2>/dev/null \
+              | awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2 }')"
+  fi
 
   if [[ $rc -ne 0 ]]; then
     note="The agent run aborted with exit code $rc (turn limit, API error or similar)."
   elif [[ "$status" != "fixed" ]]; then
     note=""
+  elif [[ -z "$after" ]]; then
+    note="The working copy the agent left behind cannot be read. Nothing was pushed."
   elif [[ "$branch" != "$source" ]]; then
-    note="The agent switched branches ($branch), nothing was pushed."
+    note="The agent switched branches (${branch:-detached HEAD}), nothing was pushed."
   elif [[ "$after" == "$before" ]]; then
     note="The agent reports success but did not create a commit. Nothing was pushed."
   elif [[ "$DRY_RUN" == "1" ]]; then
     log "DRY_RUN: would push $after to $source"
     pushed=1
-  elif git_auth -C "$repo_dir" push --quiet \
+  elif git_auth -C "$result_dir" push --quiet \
          --force-with-lease="refs/heads/$source:$before" \
-         origin "HEAD:refs/heads/$source"; then
+         "$clone_url" "$after:refs/heads/$source"; then
     log "$id: pushed ($after)"
     pushed=1
   else

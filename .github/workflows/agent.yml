@@ -54,14 +54,21 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           LIST_ONLY: ${{ inputs.list_only && '1' || '0' }}
           ONLY_PR: ${{ inputs.only_pr }}
+          # Repository variable MAINT_AGENT_ISOLATED=1: the orchestrator runs on the runner and
+          # starts the agent in a container of its own, which gets no platform token.
+          ISOLATED: ${{ vars.MAINT_AGENT_ISOLATED }}
         run: |
           # The container runs as another user, so the directory is world-writable.
           mkdir -p "$RUNNER_TEMP/summary" && chmod 777 "$RUNNER_TEMP/summary"
-          docker run --rm \
-            -v "$RUNNER_TEMP/summary:/summary" -e SUMMARY_FILE=/summary/summary.md \
-            -e PLATFORM -e GITHUB_TOKEN -e GITHUB_OWNER \
-            -e ANTHROPIC_API_KEY -e MAX_PRS -e DRY_RUN -e LIST_ONLY -e ONLY_PR \
-            maintenance-agent
+          if [[ "$ISOLATED" == "1" ]]; then
+            AGENT_IMAGE=maintenance-agent SUMMARY_FILE="$RUNNER_TEMP/summary/summary.md" bin/run.sh
+          else
+            docker run --rm \
+              -v "$RUNNER_TEMP/summary:/summary" -e SUMMARY_FILE=/summary/summary.md \
+              -e PLATFORM -e GITHUB_TOKEN -e GITHUB_OWNER \
+              -e ANTHROPIC_API_KEY -e MAX_PRS -e DRY_RUN -e LIST_ONLY -e ONLY_PR \
+              maintenance-agent
+          fi
 
       - name: Summary
         if: always()
