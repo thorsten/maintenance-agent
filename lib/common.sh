@@ -58,7 +58,8 @@ branch_prefixes_json() {
 }
 
 # jq helper for the adapters: `select(.branch | has_prefix($p))`.
-# shellcheck disable=SC2034
+# The $-names are jq variables, not shell ones.
+# shellcheck disable=SC2034,SC2016
 JQ_HAS_PREFIX='def has_prefix($ps): . as $b | any($ps[]; . as $x | $b | startswith($x));'
 
 # log_excerpt <lines> [marker]: reads a CI log on stdin and prints its last <lines> lines.
