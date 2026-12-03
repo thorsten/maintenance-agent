@@ -1,0 +1,30 @@
+{
+  "total_count": 5,
+  "check_runs": [
+    {
+      "id": 9001, "name": "test", "status": "completed", "conclusion": "failure",
+      "head_sha": "1111111111111111111111111111111111111111",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" }
+    },
+    {
+      "id": 9002, "name": "test", "status": "completed", "conclusion": "failure",
+      "head_sha": "1111111111111111111111111111111111111111",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" }
+    },
+    {
+      "id": 9003, "name": "lint", "status": "completed", "conclusion": "success",
+      "head_sha": "1111111111111111111111111111111111111111",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" }
+    },
+    {
+      "id": 9004, "name": "ci/external", "status": "completed", "conclusion": "timed_out",
+      "head_sha": "1111111111111111111111111111111111111111",
+      "app": { "id": 18001, "slug": "external-ci", "name": "External CI" }
+    },
+    {
+      "id": 9005, "name": "deploy-preview", "status": "in_progress", "conclusion": null,
+      "head_sha": "1111111111111111111111111111111111111111",
+      "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "count": 4,
+  "value": [
+    {
+      "pullRequestId": 31, "status": "active", "title": "Update dependency lodash to v5",
+      "sourceRefName": "refs/heads/renovate/lodash-5.x", "targetRefName": "refs/heads/main",
+      "mergeStatus": "conflicts",
+      "repository": {
+        "id": "aaaaaaaa-0000-0000-0000-000000000001", "name": "shop api",
+        "project": { "id": "bbbbbbbb-0000-0000-0000-000000000001", "name": "My Project" }
+      }
+    },
+    {
+      "pullRequestId": 32, "status": "active", "title": "Checkout",
+      "sourceRefName": "refs/heads/feature/checkout", "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "repository": {
+        "id": "aaaaaaaa-0000-0000-0000-000000000001", "name": "shop api",
+        "project": { "id": "bbbbbbbb-0000-0000-0000-000000000001", "name": "My Project" }
+      }
+    },
+    {
+      "pullRequestId": 33, "status": "active", "title": "Update from a fork",
+      "sourceRefName": "refs/heads/renovate/from-a-fork", "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "forkSource": { "name": "refs/heads/renovate/from-a-fork", "repository": { "id": "cccccccc-0000-0000-0000-000000000009", "name": "shop api.fork" } },
+      "repository": {
+        "id": "aaaaaaaa-0000-0000-0000-000000000001", "name": "shop api",
+        "project": { "id": "bbbbbbbb-0000-0000-0000-000000000001", "name": "My Project" }
+      }
+    },
+    {
+      "pullRequestId": 34, "status": "active", "title": "Bump vite from 7.3.0 to 8.0.1",
+      "sourceRefName": "refs/heads/dependabot/npm_and_yarn/vite-8.0.1", "targetRefName": "refs/heads/develop",
+      "mergeStatus": "succeeded",
+      "repository": {
+        "id": "aaaaaaaa-0000-0000-0000-000000000002", "name": "site",
+        "project": { "id": "bbbbbbbb-0000-0000-0000-000000000001", "name": "My Project" }
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "id": 9007, "iid": 7, "project_id": 42, "state": "opened",
+  "source_branch": "renovate/lodash-5.x", "target_branch": "main",
+  "source_project_id": 42, "target_project_id": 42,
+  "labels": ["dependencies", "renovate"],
+  "has_conflicts": true, "merge_status": "cannot_be_merged",
+  "head_pipeline": { "id": 501, "sha": "1111111111111111111111111111111111111111", "status": "failed" },
+  "web_url": "https://gitlab.example.com/acme/shop/-/merge_requests/7"
+}

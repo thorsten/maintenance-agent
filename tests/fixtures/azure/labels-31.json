@@ -1,0 +1,4 @@
+{ "count": 2, "value": [
+  { "id": "dddddddd-0000-0000-0000-000000000001", "name": "dependencies", "active": true },
+  { "id": "dddddddd-0000-0000-0000-000000000002", "name": "renovate", "active": true }
+] }

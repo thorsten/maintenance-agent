@@ -1,0 +1,17 @@
+{ "count": 3, "value": [
+  {
+    "status": "rejected",
+    "configuration": { "id": 5, "type": { "id": "0609b952-1397-4640-95ec-e00a01b2c241", "displayName": "Build" } },
+    "context": { "buildId": 7001, "isExpired": false }
+  },
+  {
+    "status": "approved",
+    "configuration": { "id": 6, "type": { "id": "0609b952-1397-4640-95ec-e00a01b2c241", "displayName": "Build" } },
+    "context": { "buildId": 7002, "isExpired": false }
+  },
+  {
+    "status": "queued",
+    "configuration": { "id": 7, "type": { "id": "fa4e907d-c16b-4a4c-9dfa-4906e5d171dd", "displayName": "Minimum number of reviewers" } },
+    "context": {}
+  }
+] }

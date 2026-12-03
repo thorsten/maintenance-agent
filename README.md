@@ -28,6 +28,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `Dockerfile` | Core image with CLI and toolchains |
 | `.github/workflows/`, `.gitlab-ci.yml`, `azure/` | Scheduled pipelines per platform |
 | `tests/smoke.sh` | Local run without a platform and without a real agent |
+| `tests/adapters.sh`, `tests/fixtures/` | Checks the adapters against sample API responses |
 | `VERSION`, `CHANGELOG.md` | Current version and the changes per release |
 | `scripts/release.sh` | Cuts a release: checks, version, changelog, commit, tag |
 | `tests/release.sh` | Checks the release script on a copy of the repo |

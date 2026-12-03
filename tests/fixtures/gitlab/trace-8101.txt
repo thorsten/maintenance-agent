@@ -1,0 +1,5 @@
+$ vendor/bin/phpunit
+PHPUnit 12.4.0 by Sebastian Bergmann and contributors.
+There was 1 failure:
+1) CartTest::testMerge
+ERROR: Job failed: exit code 1

@@ -1,0 +1,9 @@
+{
+  "id": 9010, "iid": 2, "project_id": 43, "state": "opened",
+  "source_branch": "dependabot/npm_and_yarn/vite-8.0.1", "target_branch": "develop",
+  "source_project_id": 43, "target_project_id": 43,
+  "labels": [],
+  "has_conflicts": false, "merge_status": "can_be_merged",
+  "head_pipeline": null,
+  "web_url": "https://gitlab.example.com/acme/site/-/merge_requests/2"
+}

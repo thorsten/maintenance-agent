@@ -1,0 +1,7 @@
+{ "id": "eeeeeeee-0000-0000-0000-000000000001", "records": [
+  { "id": "r1", "type": "Stage", "name": "Build", "result": "failed", "log": null },
+  { "id": "r2", "type": "Job", "name": "Job", "result": "failed", "log": { "id": 11 } },
+  { "id": "r3", "type": "Task", "name": "Checkout", "result": "succeeded", "log": { "id": 12 } },
+  { "id": "r4", "type": "Task", "name": "npm test", "result": "failed", "log": { "id": 13 } },
+  { "id": "r5", "type": "Task", "name": "Publish results", "result": "skipped", "log": null }
+] }

@@ -1,0 +1,7 @@
+[
+  {
+    "path": "src/cart.ts", "start_line": 42, "end_line": 42,
+    "annotation_level": "failure", "title": "", "raw_details": "",
+    "message": "Property 'merge' does not exist on type 'LoDashStatic'."
+  }
+]

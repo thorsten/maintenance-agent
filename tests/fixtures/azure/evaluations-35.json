@@ -1,0 +1,7 @@
+{ "count": 1, "value": [
+  {
+    "status": "approved",
+    "configuration": { "id": 5, "type": { "id": "0609b952-1397-4640-95ec-e00a01b2c241", "displayName": "Build" } },
+    "context": { "buildId": 7003, "isExpired": false }
+  }
+] }

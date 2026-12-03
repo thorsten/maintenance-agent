@@ -1,0 +1,31 @@
+{
+  "data": {
+    "search": {
+      "pageInfo": { "hasNextPage": false, "endCursor": "Y3Vyc29yOjEwMQ==" },
+      "nodes": [
+        {
+          "number": 3,
+          "url": "https://github.com/acme/site/pull/3",
+          "headRefName": "renovate/php-8.x",
+          "baseRefName": "main",
+          "mergeable": "UNKNOWN",
+          "isCrossRepository": false,
+          "labels": { "nodes": [{ "name": "needs-human" }] },
+          "repository": { "nameWithOwner": "acme/site", "url": "https://github.com/acme/site" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] }
+        },
+        {
+          "number": 4,
+          "url": "https://github.com/acme/site/pull/4",
+          "headRefName": "renovate/node-26.x",
+          "baseRefName": "main",
+          "mergeable": "MERGEABLE",
+          "isCrossRepository": false,
+          "labels": { "nodes": [] },
+          "repository": { "nameWithOwner": "acme/site", "url": "https://github.com/acme/site" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "ERROR" } } }] }
+        }
+      ]
+    }
+  }
+}

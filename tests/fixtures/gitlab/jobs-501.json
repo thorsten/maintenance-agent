@@ -1,0 +1,4 @@
+[
+  { "id": 8101, "name": "phpunit", "stage": "test", "status": "failed", "allow_failure": false },
+  { "id": 8102, "name": "phpstan", "stage": "lint", "status": "failed", "allow_failure": false }
+]
