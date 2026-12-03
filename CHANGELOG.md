@@ -5,6 +5,17 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.3.0 (2026-12-03)
+
+### Features
+
+- **renovate:** hand RENOVATE_AUTODISCOVER_FILTER to Renovate on GitHub and Azure (996f1e5)
+- hand the output of failed CI jobs to the agent (ceec807)
+
+### Fixes
+
+- round the cost of a run to cents (d9dc713)
+
 ## 0.2.0 (2026-12-02)
 
 ### Breaking changes
