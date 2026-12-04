@@ -64,8 +64,9 @@ published for the version of the action.
 | `image` | the published image of the action's version | Image to use instead, e.g. one with another PHP version |
 | `pass-env` | empty | Comma-separated names of further environment variables to hand to the run |
 
-The boolean inputs accept `true` and `false` only; anything else stops the step with an error, so
-a typo does not silently turn a dry run into a real one.
+The boolean inputs accept `true` and `false`. An empty value counts as `false`, because the manual
+inputs of a workflow are empty on a scheduled run. Anything else stops the step with an error, so a
+typo does not silently turn a dry run into a real one.
 
 The action has no outputs.
 
@@ -166,7 +167,7 @@ example does not work; the release follows the merge.
   - no secret value appears in the arguments of `docker`;
   - a listed variable is passed only when set; an unlisted one is not passed; `pass-env` adds one;
     an invalid name in `pass-env` is refused;
-  - the boolean inputs map to `1` and `0`, and a value other than `true` or `false` is refused;
+  - the boolean inputs map to `1` and `0`, an empty one to `0`, and any other value is refused;
   - `only-pr` with spaces and shell characters arrives unchanged;
   - the isolated mode calls `bin/run.sh` with `AGENT_IMAGE` and does not call `docker run`;
   - the summary is appended also after a failed run, and the exit code of the run is returned.
