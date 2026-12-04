@@ -22,6 +22,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | Path | Purpose |
 |---|---|
 | `bin/run.sh` | Orchestrator, platform-neutral |
+| `action.yml`, `scripts/action.sh` | GitHub Action for other repos and the run behind it |
 | `prompts/maintain.md` | Generic task for the agent |
 | `adapters/{github,gitlab,azure}.sh` | List PRs, comment, label, Git auth |
 | `renovate/config.js` | Shared Renovate rules |
@@ -29,6 +30,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `.github/workflows/`, `.gitlab-ci.yml`, `azure/` | Scheduled pipelines per platform |
 | `tests/smoke.sh` | Local run without a platform and without a real agent |
 | `tests/adapters.sh`, `tests/fixtures/` | Checks the adapters against sample API responses |
+| `tests/action.sh` | Checks the run behind the action with a stub of Docker |
 | `VERSION`, `CHANGELOG.md` | Current version and the changes per release |
 | `scripts/release.sh` | Cuts a release: checks, version, changelog, commit, tag |
 | `tests/release.sh` | Checks the release script on a copy of the repo |
@@ -46,7 +48,8 @@ Every [option](#command-line) works the same way, e.g. `--list` instead of `--do
 
 **GitHub**
 - Create a GitHub App (repository permissions: Contents, Pull requests, Issues, Workflows each Read & Write; Actions, Checks and Commit statuses Read) and install it on the desired repos.
-- In this repo: variable `MAINT_APP_CLIENT_ID` (the Client ID of the app, not the App ID), secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`.
+- In the repo that runs the agent: variable `MAINT_APP_CLIENT_ID` (the Client ID of the app, not the App ID), secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`.
+- That repo needs one workflow that uses the [GitHub Action](#github-action). A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.js`; its workflows then use the same variable and secrets.
 
 **GitLab**
 - Group access token (role Developer, scopes `api`, `write_repository`) as the masked variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` and optionally `MAINT_GROUP`.
@@ -91,6 +94,76 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 Model access: `ANTHROPIC_API_KEY`, or pass the usual Claude Code variables for Bedrock, Vertex or Foundry through to the container. Platform-specific variables are listed at the top of the respective adapter file.
 
 Repo specifics belong in a `CLAUDE.md` in the respective repo. The agent reads it but does not need it.
+
+## GitHub Action
+
+On GitHub the agent runs from any repo with one workflow, without a copy of this repo:
+
+```yaml
+name: Maintenance agent
+
+on:
+  schedule:
+    # A few hours after Renovate or Dependabot, so the CI of the update PRs has finished.
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintenance-agent
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    # The app token is valid for one hour; the run has to finish before that.
+    timeout-minutes: 55
+    steps:
+      - uses: thorsten/maintenance-agent@v0.6.0
+        with:
+          app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+The action creates the token of the GitHub App, pulls the Docker image published for its own version and runs the agent in it. Use a release tag, or a commit SHA that Renovate or Dependabot raises for you. With `@main` the action code of `main` runs in the image of the last release.
+
+| Input | Default | Meaning |
+|---|---|---|
+| `app-client-id` | required | Client ID of the GitHub App |
+| `app-private-key` | required | Private key of the GitHub App |
+| `anthropic-api-key` | – | Anthropic API key. Empty: the model access comes from the environment, see below |
+| `owner` | owner of the calling repo | User or organisation whose repos are searched |
+| `max-prs` | `5` | `MAX_PRS` |
+| `dry-run` | `false` | `true`: `DRY_RUN=1` |
+| `list-only` | `false` | `true`: `LIST_ONLY=1` |
+| `only-pr` | – | `ONLY_PR` |
+| `isolated` | `false` | `true`: the agent runs in a [container of its own](#agent-in-a-container-of-its-own) |
+| `image` | the published image of this version | Another image, e.g. one of your own with another PHP version |
+| `pass-env` | – | Comma-separated names of further variables for the run |
+
+`dry-run`, `list-only` and `isolated` take `true` or `false`; an empty value counts as `false`, anything else stops the step.
+
+**Further settings.** Every other [setting](#configuration) is an environment variable on the step:
+
+```yaml
+      - uses: thorsten/maintenance-agent@v0.6.0
+        env:
+          REPORT_LANGUAGE: German
+          MAX_TURNS: '60'
+        with:
+          app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+The container does not get the environment of the job. It gets these variables, each only if it is set: `BRANCH_PREFIX`, `MAX_TURNS`, `CI_LOG_LINES`, `NEEDS_HUMAN_LABEL`, `AGENT_LABEL`, `REPORT_LANGUAGE`, `ALLOWED_TOOLS`, `AGENT_NAME`, `AGENT_EMAIL`, `GITHUB_SEARCH_SCOPE`, `GITHUB_API`, `GITHUB_GRAPHQL_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`, plus what the inputs set. A variable that is set to nothing is passed as empty, which for `AGENT_LABEL` means "no label". For anything else, such as the variables Claude Code needs for Bedrock, Vertex or Foundry, name the variables in `pass-env`.
+
+**Isolated.** With `isolated: true` the orchestrator runs on the runner and starts the agent in a container of its own, which gets the model access and no platform token. `AGENT_ENV` and `AGENT_NETWORK` apply as described in the next section; `pass-env` plays no part there.
+
+**Run summary.** The table of the run (PR, outcome, turns, cost) appears as the job summary.
 
 ## Agent in a container of its own
 
@@ -189,6 +262,7 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 - The image ships Node, PHP 8.5 (build argument `PHP_VERSION`) and the system libraries for headless Chromium, so that end-to-end tests can run (build argument `PLAYWRIGHT_BROWSERS`, e.g. `chromium firefox webkit`). Add other runtimes in the `Dockerfile`.
 - The Renovate image is pinned to a version and digest, the GitHub actions to commit SHAs. Renovate raises the action SHAs and the image in `.gitlab-ci.yml` when it covers this repo. No manager of Renovate reads the image inside the `docker run` lines of `.github/workflows/renovate.yml` and `azure/renovate.yml`; a custom manager in `renovate.json` finds it there, and a group puts all three into one PR. If you change those lines, keep the form `image:version@sha256:digest`, or the custom manager no longer matches. The `Dockerfile` pins the base image and Composer to a version and digest and the npm packages (Claude Code, Corepack, Playwright) to a version; `renovate.json` lets Renovate raise those too. Not pinned are the Debian and PHP packages installed with `apt-get` and the runner images of the pipelines.
 - **The workflow that publishes the image has run twice:** once started by hand for 0.4.0, once by the pushed tag of 0.5.0. In the first run the registry refused the push of one architecture with `denied`, apparently because both architectures pushed while the package was still being created. Expect the same on the first publish from a fork and run the failed job again. The image is built once per release with the defaults of the `Dockerfile` (PHP 8.5, Chromium libraries). Another PHP version, other browsers or further runtimes still need an image of your own, built from the `Dockerfile` or on top of the published one. The Debian and PHP packages in it are the ones the package servers offered on the day of the release.
+- **The GitHub Action has not run on a runner yet.** Its script is tested with a stub of Docker. This repo's nightly workflow uses the action with an image built from the checkout; with the published image, and with `isolated: true`, nothing has run it. Do the first run with `dry-run: true`.
 
 ## Testing locally
 
@@ -230,7 +304,7 @@ Pushing a release tag also publishes the Docker image `ghcr.io/thorsten/maintena
 
 There is no tag for the major version alone while the version is below 1.0.0. A release from before this workflow, or one whose publishing failed, is published by starting the workflow by hand with its tag.
 
-A breaking change is one that requires action from someone who runs the agent or reads its output: a renamed or removed environment variable or option, a changed default, a change to the adapter contract, to the label `needs-human` or to the format of the PR comment and its `STATUS:` line. While the version is below 1.0.0, a breaking change raises the minor version.
+A breaking change is one that requires action from someone who runs the agent or reads its output: a renamed or removed environment variable or option, a renamed or removed input of the GitHub Action or a variable it no longer passes on, a changed default, a change to the adapter contract, to the label `needs-human` or to the format of the PR comment and its `STATUS:` line. While the version is below 1.0.0, a breaking change raises the minor version.
 
 ```bash
 scripts/release.sh --dry-run 0.2.0   # show the changelog section, change nothing

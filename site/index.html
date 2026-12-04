@@ -119,7 +119,17 @@
         <button type="button" class="copy" data-copy="image-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">For the nightly runs, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and pipeline schedules for each platform.</p>
+      <p class="text">For the nightly runs on GitHub, one step in a scheduled workflow of your own is enough. The action creates the token of your GitHub App and runs the agent in the published image:</p>
+      <div class="command">
+        <pre><code id="action-command">- uses: thorsten/maintenance-agent@v0.6.0
+  with:
+    app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
+    app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
+    anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}</code></pre>
+        <button type="button" class="copy" data-copy="action-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">The <a href="https://github.com/thorsten/maintenance-agent#github-action">README</a> has the complete workflow and every input. For GitLab and Azure DevOps, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and pipeline schedules.</p>
 
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process. By default agent and pipeline still share one container; with one setting the agent runs in a container of its own that gets the pull request's working copy and the model access, nothing else. A review of every pull request stays mandatory.</p>
