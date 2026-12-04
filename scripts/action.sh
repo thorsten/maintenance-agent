@@ -45,9 +45,19 @@ dry_run="$(flag dry-run "${MA_DRY_RUN:-}")"
 list_only="$(flag list-only "${MA_LIST_ONLY:-}")"
 isolated="$(flag isolated "${MA_ISOLATED:-}")"
 
-IFS=, read -r -a extra <<<"${MA_PASS_ENV:-}"
+# A setting that has an input is set with the input. From the environment it would lose against
+# the default of the input without a word, and DRY_RUN=1 would become a real run.
+for pair in DRY_RUN:dry-run LIST_ONLY:list-only ONLY_PR:only-pr MAX_PRS:max-prs GITHUB_OWNER:owner; do
+  name="${pair%%:*}"
+  [[ -z "${!name:-}" ]] || die "$name is set in the environment: set it with the input '${pair#*:}'"
+done
+
+# Names separated by commas or line breaks, with spaces around them.
+pass_env="${MA_PASS_ENV:-}"
+IFS=, read -r -d '' -a extra <<<"${pass_env//$'\n'/,}" || true
 for name in ${extra[@]+"${extra[@]}"}; do
-  name="${name//[[:space:]]/}"
+  name="${name#"${name%%[![:space:]]*}"}"
+  name="${name%"${name##*[![:space:]]}"}"
   [[ -n "$name" ]] || continue
   [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
     || die "input 'pass-env': '$name' is not the name of a variable"
@@ -56,6 +66,7 @@ done
 
 image="${MA_IMAGE:-}"
 if [[ -z "$image" ]]; then
+  [[ -f "$ROOT/VERSION" ]] || die "no VERSION file next to the action: $ROOT/VERSION"
   version="$(head -n 1 "$ROOT/VERSION")"
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "VERSION does not hold a version: '$version'"
   image="ghcr.io/thorsten/maintenance-agent:$version"
@@ -65,13 +76,20 @@ export PLATFORM=github
 export GITHUB_TOKEN="$MA_TOKEN"
 export GITHUB_OWNER="$MA_OWNER"
 export MAX_PRS="${MA_MAX_PRS:-5}"
-[[ -n "$MAX_PRS" ]] || MAX_PRS=5
 export DRY_RUN="$dry_run"
 export LIST_ONLY="$list_only"
 export ONLY_PR="${MA_ONLY_PR:-}"
 if [[ -n "${MA_ANTHROPIC_API_KEY:-}" ]]; then
   export ANTHROPIC_API_KEY="$MA_ANTHROPIC_API_KEY"
 fi
+# The runner names the API it belongs to, and GITHUB_GRAPHQL_URL comes from it as well. On
+# GitHub Enterprise Server the REST API has to follow, or the two would point to different hosts.
+if [[ -z "${GITHUB_API:-}" && -n "${GITHUB_API_URL:-}" ]]; then
+  export GITHUB_API="$GITHUB_API_URL"
+fi
+# The secrets are in GITHUB_TOKEN and ANTHROPIC_API_KEY now. Under their input names bin/run.sh
+# would not know them as secrets.
+unset MA_TOKEN MA_ANTHROPIC_API_KEY
 
 # The container runs as another user, so the directory for the summary is world-writable.
 summary_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/maintenance-agent.XXXXXX")"

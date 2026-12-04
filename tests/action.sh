@@ -60,7 +60,13 @@ refuse() {
 action MA_ANTHROPIC_API_KEY=sk-test
 [[ "$(tail -n 1 "$OUT/docker.args")" == "ghcr.io/thorsten/maintenance-agent:1.2.3" ]] \
   || fail "image does not follow VERSION"
-[[ "$(sed -n '1,2p' "$OUT/docker.args" | tr '\n' ' ')" == "run --rm " ]] || fail "not docker run --rm"
+# Apart from the "-e NAME" pairs the arguments are exactly these: no further mount, no further
+# way for variables to get in.
+rest="$(awk 'skip { skip = 0; next } $0 == "-e" { skip = 1; next } { print }' "$OUT/docker.args" | tr '\n' ' ')"
+summary_dir="$(sed -n 's/^\(.*\):\/summary$/\1/p' "$OUT/docker.args")"
+[[ "$rest" == "run --rm -v $summary_dir:/summary ghcr.io/thorsten/maintenance-agent:1.2.3 " ]] \
+  || fail "unexpected arguments for docker: $rest"
+[[ "$summary_dir" == "$T/runner/"* ]] || fail "summary directory not below RUNNER_TEMP"
 for name in PLATFORM GITHUB_TOKEN GITHUB_OWNER MAX_PRS DRY_RUN LIST_ONLY ONLY_PR ANTHROPIC_API_KEY; do
   passed "$name" || fail "$name not passed"
 done
@@ -90,6 +96,27 @@ passed AGENT_LABEL || fail "empty AGENT_LABEL not passed"
 in_container "AGENT_LABEL=" || fail "AGENT_LABEL not empty in the run"
 passed ANTHROPIC_MODEL || fail "ANTHROPIC_MODEL not passed"
 
+# Every optional variable of the list is passed when it is set. The list is public interface.
+OPTIONAL=(BRANCH_PREFIX MAX_TURNS CI_LOG_LINES NEEDS_HUMAN_LABEL AGENT_LABEL REPORT_LANGUAGE
+  ALLOWED_TOOLS AGENT_NAME AGENT_EMAIL GITHUB_SEARCH_SCOPE GITHUB_API GITHUB_GRAPHQL_URL
+  ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL)
+assignments=()
+for name in "${OPTIONAL[@]}"; do assignments+=("$name=value-of-$name"); done
+action "${assignments[@]}"
+for name in "${OPTIONAL[@]}"; do
+  passed "$name" || fail "$name of the list not passed"
+  in_container "$name=value-of-$name" || fail "$name changed on the way"
+done
+[[ "$(grep -cx -- '-e' "$OUT/docker.args")" == "$(( ${#OPTIONAL[@]} + 8 ))" ]] \
+  || fail "more or fewer variables passed than the list and the inputs name"
+
+# On GitHub Enterprise Server the runner names the API of the server. The REST API follows it,
+# as the GraphQL URL does, unless GITHUB_API is set.
+action GITHUB_API_URL=https://ghe.example/api/v3
+in_container "GITHUB_API=https://ghe.example/api/v3" || fail "GITHUB_API does not follow the runner"
+action GITHUB_API_URL=https://ghe.example/api/v3 GITHUB_API=https://other.example
+in_container "GITHUB_API=https://other.example" || fail "GITHUB_API from the step overridden"
+
 # A key from the environment works like the input.
 action ANTHROPIC_API_KEY=sk-env
 in_container "ANTHROPIC_API_KEY=sk-env" || fail "key from the environment lost"
@@ -101,6 +128,10 @@ passed AWS_REGION || fail "pass-env: AWS_REGION not passed"
 passed CLAUDE_CODE_USE_BEDROCK || fail "pass-env: name after a space not passed"
 if passed NOT_SET; then fail "pass-env: unset name passed"; fi
 if passed SECRET_THING; then fail "pass-env opened the door for another variable"; fi
+# One name per line works too.
+action MA_PASS_ENV=$'AWS_REGION\nCLAUDE_CODE_USE_BEDROCK\n' AWS_REGION=eu-central-1 CLAUDE_CODE_USE_BEDROCK=1
+passed AWS_REGION || fail "pass-env on lines: first name not passed"
+passed CLAUDE_CODE_USE_BEDROCK || fail "pass-env on lines: second name not passed"
 
 # --- The inputs --------------------------------------------------------------
 action MA_DRY_RUN=true MA_LIST_ONLY=true MA_MAX_PRS=2 MA_OWNER=other \
@@ -128,6 +159,18 @@ refuse "empty token" MA_TOKEN=
 refuse "empty owner" MA_OWNER=
 refuse "pass-env with a value" MA_PASS_ENV='AWS_REGION=eu'
 refuse "pass-env with shell syntax" MA_PASS_ENV='A;B'
+refuse "pass-env with a space in a name" MA_PASS_ENV='AWS REGION' AWSREGION=x
+# A setting that has an input is set with the input. In the environment it would lose against
+# the input's default without a word: DRY_RUN=1 would become a real run.
+refuse "DRY_RUN in the environment" DRY_RUN=1
+refuse "LIST_ONLY in the environment" LIST_ONLY=1
+refuse "ONLY_PR in the environment" ONLY_PR='acme/app#1'
+refuse "MAX_PRS in the environment" MAX_PRS=1
+refuse "GITHUB_OWNER in the environment" GITHUB_OWNER=other
+grep -q "input 'owner'" "$T/refusal.log" || fail "refusal does not name the input to use"
+action DRY_RUN= ONLY_PR= || fail "empty setting in the environment refused"
+rm "$A/VERSION"
+refuse "missing VERSION"
 printf 'nonsense\n' >"$A/VERSION"
 refuse "VERSION without a version"
 action MA_IMAGE=registry.example/own:7 || fail "image input needs no VERSION"
@@ -141,6 +184,8 @@ for line in AGENT_IMAGE=ghcr.io/thorsten/maintenance-agent:1.2.3 PLATFORM=github
   grep -qxF -- "$line" "$OUT/run.env" || fail "isolated: $line not in the environment of bin/run.sh"
 done
 grep -q "isolated summary" "$T/step-summary.md" || fail "isolated: summary not in the job summary"
+# The token under its input name would be a platform token that bin/run.sh does not know as one.
+if grep -q '^MA_TOKEN=\|^MA_ANTHROPIC_API_KEY=' "$OUT/run.env"; then fail "isolated: input secrets left in the environment"; fi
 action MA_ISOLATED=true MA_IMAGE=registry.example/own:7
 grep -qxF -- "AGENT_IMAGE=registry.example/own:7" "$OUT/run.env" || fail "isolated: image input ignored"
 
@@ -152,11 +197,17 @@ grep -q "shared summary" "$T/step-summary.md" || fail "no summary after a failed
 status=0
 action MA_ISOLATED=true STUB_EXIT=4 || status=$?
 [[ "$status" == "4" ]] || fail "isolated: exit code of the run not returned (got $status)"
+grep -q "isolated summary" "$T/step-summary.md" || fail "isolated: no summary after a failed run"
 
 # --- Outside of GitHub Actions: no job summary, no error ---------------------
 rm -f "$OUT"/*
 env -i PATH="$T/bin:$PATH" STUB_OUT="$OUT" MA_TOKEN=secret-token MA_OWNER=acme TMPDIR="$T/runner" \
   "$A/scripts/action.sh" || fail "run without RUNNER_TEMP and GITHUB_STEP_SUMMARY"
 [[ -e "$OUT/docker.args" ]] || fail "run without the runner's variables did not start"
+
+# --- action.yml and the script use the same names ----------------------------
+# A typo there would leave an input unread: a dry run would become a real one.
+[[ "$(grep -o 'MA_[A-Z_]*' "$ROOT/action.yml" | sort -u)" == "$(grep -o 'MA_[A-Z_]*' "$ROOT/scripts/action.sh" | sort -u)" ]] \
+  || fail "action.yml and scripts/action.sh do not use the same MA_ variables"
 
 echo "Action test passed"

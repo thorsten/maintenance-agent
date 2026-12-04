@@ -62,11 +62,16 @@ published for the version of the action.
 | `only-pr` | empty | `ONLY_PR` |
 | `isolated` | `false` | `true`: the orchestrator runs on the runner and starts the agent in a container of its own (`AGENT_IMAGE`) |
 | `image` | the published image of the action's version | Image to use instead, e.g. one with another PHP version |
-| `pass-env` | empty | Comma-separated names of further environment variables to hand to the run |
+| `pass-env` | empty | Names of further environment variables to hand to the run, separated by commas or line breaks |
 
 The boolean inputs accept `true` and `false`. An empty value counts as `false`, because the manual
 inputs of a workflow are empty on a scheduled run. Anything else stops the step with an error, so a
 typo does not silently turn a dry run into a real one.
+
+A setting that has an input is set with the input only. If `DRY_RUN`, `LIST_ONLY`, `ONLY_PR`,
+`MAX_PRS` or `GITHUB_OWNER` is set and not empty in the environment of the step, the step stops
+with an error: otherwise the default of the input would win without a word and `DRY_RUN=1` would
+become a real run.
 
 The action has no outputs.
 

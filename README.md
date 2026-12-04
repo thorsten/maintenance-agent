@@ -135,16 +135,16 @@ The action creates the token of the GitHub App, pulls the Docker image published
 | `app-client-id` | required | Client ID of the GitHub App |
 | `app-private-key` | required | Private key of the GitHub App |
 | `anthropic-api-key` | – | Anthropic API key. Empty: the model access comes from the environment, see below |
-| `owner` | owner of the calling repo | User or organisation whose repos are searched |
+| `owner` | owner of the calling repo | User or organisation whose repos are searched. The app token is created for this owner, so the app has to be installed there |
 | `max-prs` | `5` | `MAX_PRS` |
 | `dry-run` | `false` | `true`: `DRY_RUN=1` |
 | `list-only` | `false` | `true`: `LIST_ONLY=1` |
 | `only-pr` | – | `ONLY_PR` |
 | `isolated` | `false` | `true`: the agent runs in a [container of its own](#agent-in-a-container-of-its-own) |
 | `image` | the published image of this version | Another image, e.g. one of your own with another PHP version |
-| `pass-env` | – | Comma-separated names of further variables for the run |
+| `pass-env` | – | Names of further variables for the run, separated by commas or line breaks |
 
-`dry-run`, `list-only` and `isolated` take `true` or `false`; an empty value counts as `false`, anything else stops the step.
+`dry-run`, `list-only` and `isolated` take `true` or `false`; an empty value counts as `false`, anything else stops the step. What has an input is set with the input: if `DRY_RUN`, `LIST_ONLY`, `ONLY_PR`, `MAX_PRS` or `GITHUB_OWNER` is set in the environment of the step, the step stops instead of ignoring it.
 
 **Further settings.** Every other [setting](#configuration) is an environment variable on the step:
 
@@ -160,6 +160,8 @@ The action creates the token of the GitHub App, pulls the Docker image published
 ```
 
 The container does not get the environment of the job. It gets these variables, each only if it is set: `BRANCH_PREFIX`, `MAX_TURNS`, `CI_LOG_LINES`, `NEEDS_HUMAN_LABEL`, `AGENT_LABEL`, `REPORT_LANGUAGE`, `ALLOWED_TOOLS`, `AGENT_NAME`, `AGENT_EMAIL`, `GITHUB_SEARCH_SCOPE`, `GITHUB_API`, `GITHUB_GRAPHQL_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`, plus what the inputs set. A variable that is set to nothing is passed as empty, which for `AGENT_LABEL` means "no label". For anything else, such as the variables Claude Code needs for Bedrock, Vertex or Foundry, name the variables in `pass-env`.
+
+On GitHub Enterprise Server the runner sets `GITHUB_GRAPHQL_URL` to the server's API, and the action sets `GITHUB_API` to match unless you set it yourself. That path has not run against an Enterprise Server.
 
 **Isolated.** With `isolated: true` the orchestrator runs on the runner and starts the agent in a container of its own, which gets the model access and no platform token. `AGENT_ENV` and `AGENT_NETWORK` apply as described in the next section; `pass-env` plays no part there.
 
