@@ -120,13 +120,14 @@ MOCK_OUT="$T/out" SUMMARY_FILE="$T/summary.md" run
 [[ "$(g log -1 --format=%s renovate/ok)" == "fix: adapt to dep v2" ]] || fail "PR 1: commit not pushed"
 [[ "$(g log -1 --format=%ae renovate/ok)" == "maintenance-agent@noreply.invalid" ]] || fail "PR 1: wrong author"
 [[ "$(g log -1 --format=%ce renovate/ok)" == "maintenance-agent@noreply.invalid" ]] || fail "PR 1: wrong committer"
-grep -q "changes pushed" "$T/out/comment-1.md" || fail "PR 1: comment missing"
+grep -q "^### Maintenance Agent: changes pushed, please review$" "$T/out/comment-1.md" || fail "PR 1: comment missing"
 grep -q "STATUS:" "$T/out/comment-1.md" && fail "PR 1: STATUS line in the comment"
 
 [[ "$(g log -1 --format=%s renovate/stuck)" == "chore(deps): update dep to v2" ]] || fail "PR 2: unexpected push"
 [[ "$(cat "$T/out/label-2")" == $'maintenance-agent\nneeds-human' ]] || fail "PR 2: labels"
 
 grep -q "no second automatic attempt" "$T/out/comment-3.md" || fail "PR 3: no handover comment"
+grep -q "^### Maintenance Agent: please check manually$" "$T/out/comment-3.md" || fail "PR 3: comment heading"
 [[ "$(cat "$T/out/label-3")" == $'maintenance-agent\nneeds-human' ]] || fail "PR 3: labels"
 
 [[ ! -e "$T/out/comment-4.md" ]] || fail "PR 4: green PR was touched"
@@ -158,6 +159,7 @@ status "$T/out/comment-3.md" | jq -e '.result == "needs-attention" and (has("cos
   || fail "PR 3: status block"
 [[ "$(cat "$T/out/label-1")" == "maintenance-agent" ]] || fail "PR 1: labels"
 
+grep -q "^### Maintenance Agent run$" "$T/summary.md" || fail "summary: title"
 grep -q "mock#1.*| pushed | 7 | 0.42 |" "$T/summary.md" || fail "summary: PR 1 row"
 grep -q "mock#2.*| needs-human | 3 | 0.1 |" "$T/summary.md" || fail "summary: PR 2 cost not rounded"
 grep -q "Cost: 0.1 USD" "$T/out/comment-2.md" || fail "PR 2: cost in the comment not rounded"

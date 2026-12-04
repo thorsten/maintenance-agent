@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
     <meta name="referrer" content="no-referrer">
-    <title>Maintenance agent: update pull requests, repaired before you review them</title>
+    <title>Maintenance Agent: update pull requests, repaired before you review them</title>
     <meta name="description" content="A scheduled pipeline that repairs Renovate and Dependabot pull requests with a merge conflict or a red CI across your GitHub, GitLab and Azure DevOps repositories, using Claude Code. It never merges.">
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="style.css">
@@ -17,21 +17,21 @@
     <header>
       <div class="brand">
         <img src="assets/icon.svg" alt="" width="36" height="36">
-        <span>Maintenance agent</span>
+        <span>Maintenance Agent</span>
       </div>
       <div class="tools">
         <button type="button" class="icon-button" id="theme-switch" hidden>
           <svg class="icon icon-moon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a.75.75 0 0 0-1-.93 10 10 0 1 0 12.93 12.93.75.75 0 0 0-.93-1z"/></svg>
           <svg class="icon icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
         </button>
-        <a class="icon-button" href="https://github.com/thorsten/maintenance-agent" aria-label="Maintenance agent on GitHub" title="Maintenance agent on GitHub">
+        <a class="icon-button" href="https://github.com/thorsten/maintenance-agent" aria-label="Maintenance Agent on GitHub" title="Maintenance Agent on GitHub">
           <svg class="icon" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
         </a>
       </div>
     </header>
     <main id="content">
       <h1>Update pull requests, repaired before you review them</h1>
-      <p class="lead">Maintenance agent picks up the Renovate and Dependabot pull requests that have a merge conflict or a red CI, across your GitHub, GitLab and Azure DevOps repositories. Claude Code rebases them, adapts the code and runs the checks. You review and merge. The agent never merges.</p>
+      <p class="lead">Maintenance Agent picks up the Renovate and Dependabot pull requests that have a merge conflict or a red CI, across your GitHub, GitLab and Azure DevOps repositories. Claude Code rebases them, adapts the code and runs the checks. You review and merge. The agent never merges.</p>
       <p><a class="button" href="https://github.com/thorsten/maintenance-agent#setup">Read the setup guide</a></p>
       <p class="note">Runs as a scheduled pipeline on GitHub Actions, GitLab CI or Azure Pipelines. Early version: the first run belongs in dry-run mode.</p>
       <p class="note" id="release">Version 0.4.0, released on <time datetime="2026-12-03">3 December 2026</time>. <a href="https://github.com/thorsten/maintenance-agent/blob/main/CHANGELOG.md">Changelog</a></p>
@@ -39,7 +39,7 @@
       <div class="samples">
         <figure>
           <div class="sample">
-            <p class="sample-title">Maintenance agent run</p>
+            <p class="sample-title">Maintenance Agent run</p>
             <table>
               <thead>
                 <tr><th scope="col">PR</th><th scope="col">Outcome</th><th scope="col" class="number">Turns</th><th scope="col" class="number">Cost (USD)</th></tr>
@@ -57,7 +57,7 @@
         </figure>
         <figure>
           <div class="sample">
-            <p class="sample-title">Maintenance agent: changes pushed, please review</p>
+            <p class="sample-title">Maintenance Agent: changes pushed, please review</p>
             <p><strong>Update:</strong> symfony/console 7.3.4 to 8.0.1</p>
             <p><strong>Relevant changes:</strong> the static <code>$defaultName</code> property of commands was removed.</p>
             <p><strong>What I changed:</strong> <code>src/Command/ImportCommand.php</code>: name moved to the <code>AsCommand</code> attribute. <code>composer.lock</code>: regenerated after the rebase.</p>
@@ -128,7 +128,7 @@
         <li><a href="https://github.com/thorsten/maintenance-agent/blob/main/LICENSE">MIT licence</a></li>
         <li><a href="legal.html">Legal notice and privacy</a></li>
       </ul>
-      <p>Maintenance agent is open source under the MIT licence. Built with Claude Code.</p>
+      <p>Maintenance Agent is open source under the MIT licence. Built with Claude Code.</p>
     </footer>
   </body>
 </html>

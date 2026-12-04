@@ -249,7 +249,7 @@ record() {
 
 # Prints the summary to stderr and appends it to SUMMARY_FILE if set.
 write_summary() {
-  local title="Maintenance agent run" md
+  local title="Maintenance Agent run" md
   if [[ "$LIST_ONLY" == "1" ]]; then
     title+=" (list only)"
   elif [[ "$DRY_RUN" == "1" ]]; then
@@ -369,7 +369,7 @@ process_pr() {
     {
       status_block "$pr" needs-attention "$started" \
         "No second automatic attempt: the last commit is from the agent, yet this still applies: $reason."
-      echo "### Maintenance agent: please check manually"
+      echo "### Maintenance Agent: please check manually"
       echo
       echo "The last commit on this branch is already from the agent, yet this still applies: $reason."
       echo "There will be no second automatic attempt."
@@ -480,9 +480,9 @@ $ci_log
   {
     status_block "$pr" "$state" "$started" "$summary" "$cost"
     if [[ $pushed -eq 1 ]]; then
-      echo "### Maintenance agent: changes pushed, please review"
+      echo "### Maintenance Agent: changes pushed, please review"
     else
-      echo "### Maintenance agent: please check manually"
+      echo "### Maintenance Agent: please check manually"
     fi
     echo
     if [[ -n "$note" ]]; then echo "> $note"; echo; fi
