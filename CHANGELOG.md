@@ -5,6 +5,16 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.6.0 (2026-12-04)
+
+### Features
+
+- add a GitHub Action that runs the agent with the published image (b4333ae)
+
+### Fixes
+
+- stop the action when a setting with an input is set in the environment (0ab9d3f)
+
 ## 0.5.0 (2026-12-04)
 
 ### Features
