@@ -1,0 +1,147 @@
+name: Publish image
+
+# Publishes the Docker image of a release to the GitHub Container Registry, for amd64 and arm64.
+# Runs when a release tag is pushed (see "Releases" in the README). A manual run publishes a
+# release that is tagged already, e.g. one from before this workflow or one whose run failed.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish, e.g. "v0.4.0"'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tags.outputs.tag }}
+      version: ${{ steps.tags.outputs.version }}
+      tags: ${{ steps.tags.outputs.tags }}
+    steps:
+      # The checkout of the run, not of the tag: a manual run for an older release uses the
+      # current script. All tags are needed to tell whether this release is the newest.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Stops here unless the tag is a release tag whose VERSION file agrees with it. The later
+      # jobs only use the outputs of this step, never the input itself.
+      - name: Image tags
+        id: tags
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          tags="$(scripts/image-tags.sh "$TAG")"
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+            echo "tags=$(tr '\n' ' ' <<<"$tags")"
+          } >>"$GITHUB_OUTPUT"
+          echo "Publishing $TAG as: $(tr '\n' ' ' <<<"$tags")"
+
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    # Each matrix job sets the output named after its architecture only.
+    outputs:
+      amd64: ${{ steps.push.outputs.amd64 }}
+      arm64: ${{ steps.push.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.check.outputs.tag }}
+          persist-credentials: false
+
+      # Docker's default builder cannot push an image by digest; a container builder can.
+      - name: Create a builder
+        run: docker buildx create --use
+
+      - name: Build and push
+        id: push
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.check.outputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          labels=(
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.version=$VERSION"
+            --label "org.opencontainers.image.revision=$(git rev-parse HEAD)"
+            --label "org.opencontainers.image.licenses=MIT"
+          )
+
+          # Build into the local Docker first and start what the image is for, as image.yml does.
+          docker buildx build "${labels[@]}" --load -t maintenance-agent:check .
+          [[ "$(docker run --rm maintenance-agent:check --version)" == *"$VERSION"* ]]
+          docker run --rm --entrypoint claude maintenance-agent:check --version
+          docker run --rm --entrypoint composer maintenance-agent:check --version
+
+          # The same build again, from the builder's cache, pushed without a tag. The manifest
+          # job gives the tags, so a release that built on one architecture only gets none.
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          docker buildx build "${labels[@]}" --provenance=false \
+            --metadata-file "$RUNNER_TEMP/metadata.json" \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" .
+          digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")"
+          [[ "$digest" == sha256:* ]] || { echo "no digest in the build metadata" >&2; exit 1; }
+          echo "$ARCH=$digest" >>"$GITHUB_OUTPUT"
+
+  manifest:
+    name: Tag the image
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - name: Join the architectures and tag
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          TAGS: ${{ needs.check.outputs.tags }}
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$AMD64" == sha256:* && "$ARM64" == sha256:* ]] \
+            || { echo "a digest is missing: amd64='$AMD64' arm64='$ARM64'" >&2; exit 1; }
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+          args=()
+          for tag in $TAGS; do
+            args+=(--tag "$IMAGE:$tag")
+          done
+          docker buildx imagetools create "${args[@]}" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+          {
+            echo "Published \`$IMAGE\` with the tags: \`${TAGS% }\`"
+            echo
+            echo "A new package is private at first. Make it public once in the package settings."
+          } >>"$GITHUB_STEP_SUMMARY"

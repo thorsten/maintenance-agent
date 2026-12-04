@@ -88,5 +88,5 @@ These properties are intentional. Do not weaken them, not even "temporarily":
 ## Not without asking
 
 - Real runs against a platform without `DRY_RUN=1`.
-- Cutting a release (`scripts/release.sh` without `--dry-run`) or pushing a tag.
+- Cutting a release (`scripts/release.sh` without `--dry-run`), pushing a tag or starting `.github/workflows/publish.yml`: a pushed release tag publishes the Docker image to the GitHub Container Registry.
 - Changes to token permissions, pipeline schedules or the auto-merge rules in `renovate/config.js`.
