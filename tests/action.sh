@@ -134,8 +134,11 @@ passed AWS_REGION || fail "pass-env on lines: first name not passed"
 passed CLAUDE_CODE_USE_BEDROCK || fail "pass-env on lines: second name not passed"
 
 # --- The inputs --------------------------------------------------------------
+# The value must stay literal: the test proves that nothing expands or runs it.
+# shellcheck disable=SC2016
 action MA_DRY_RUN=true MA_LIST_ONLY=true MA_MAX_PRS=2 MA_OWNER=other \
   MA_ONLY_PR='acme/app#12; touch injected $(id) "x"'
+# shellcheck disable=SC2016
 for line in DRY_RUN=1 LIST_ONLY=1 MAX_PRS=2 GITHUB_OWNER=other \
             'ONLY_PR=acme/app#12; touch injected $(id) "x"'; do
   in_container "$line" || fail "$line not in the environment of the run"
