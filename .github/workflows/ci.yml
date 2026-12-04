@@ -45,6 +45,9 @@ jobs:
       - name: Image tags test
         run: bash tests/image-tags.sh
 
+      - name: Action test
+        run: bash tests/action.sh
+
   commits:
     name: Commit messages
     runs-on: ubuntu-24.04
