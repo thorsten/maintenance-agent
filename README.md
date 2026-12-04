@@ -47,9 +47,30 @@ docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --doctor
 Every [option](#command-line) works the same way, e.g. `--list` instead of `--doctor`. The tags are listed under [Releases](#releases). The pipelines below do not use the published image: they build it from their checkout, so a run always matches the checked-out state.
 
 **GitHub**
-- Create a GitHub App (repository permissions: Contents, Pull requests, Issues, Workflows each Read & Write; Actions, Checks and Commit statuses Read) and install it on the desired repos.
-- In the repo that runs the agent: variable `MAINT_APP_CLIENT_ID` (the Client ID of the app, not the App ID), secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`.
-- That repo needs one workflow that uses the [GitHub Action](#github-action). A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.js`; its workflows then use the same variable and secrets.
+
+The [GitHub Action](#github-action) needs three values in the repo that runs it: a variable `MAINT_APP_CLIENT_ID` and the secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`. The first two come from a GitHub App of your own, the third from Anthropic.
+
+1. **Create the GitHub App.** This link opens GitHub's form with the name, the permissions and the switched-off webhook filled in:
+
+   <https://github.com/settings/apps/new?name=maintenance-agent-CHANGE-ME&url=https%3A%2F%2Fgithub.com%2Fthorsten%2Fmaintenance-agent&public=false&webhook_active=false&contents=write&pull_requests=write&issues=write&workflows=write&actions=read&checks=read&statuses=read>
+
+   For an organisation, replace `github.com/settings/apps/new` with `github.com/organizations/YOUR-ORG/settings/apps/new`. The name has to be unique on all of GitHub, so change it, then press **Create GitHub App**. Without the link: Settings → Developer settings → GitHub Apps → New GitHub App, any homepage URL, webhook **Active** unticked, and under *Repository permissions* Contents, Pull requests, Issues and Workflows on *Read and write*, Actions, Checks and Commit statuses on *Read-only*.
+2. **Client ID.** The page you land on shows it under *About*. It starts with `Iv`; it is not the numeric App ID. This is the value of `MAINT_APP_CLIENT_ID`.
+3. **Private key.** On the same page, under *Private keys*, press **Generate a private key**. The browser downloads a `.pem` file. Its whole content, including the `BEGIN` and `END` lines, is the value of `MAINT_APP_PRIVATE_KEY`.
+4. **Install the app.** In the left menu of the app, **Install App** → **Install** next to your account → choose the repos the agent may work on. The agent only sees PRs in repos the app is installed on.
+5. **Anthropic API key.** Create one at <https://console.anthropic.com/settings/keys>. It starts with `sk-ant-`. This is the value of `ANTHROPIC_API_KEY`. For other ways to reach the model, see [GitHub Action](#github-action).
+6. **Store the three values** in the repo that will run the agent, under Settings → Secrets and variables → Actions (the client ID on the tab *Variables*, the other two on the tab *Secrets*), or with the [GitHub CLI](https://cli.github.com) from a clone of that repo:
+
+   ```bash
+   gh variable set MAINT_APP_CLIENT_ID --body 'Iv23…'
+   gh secret set MAINT_APP_PRIVATE_KEY < ~/Downloads/your-app.private-key.pem
+   gh secret set ANTHROPIC_API_KEY        # asks for the value
+   ```
+
+   Delete the `.pem` file afterwards.
+7. **Add the workflow** from [GitHub Action](#github-action) to that repo. Do the first run with `list-only: true`: it creates the app token, lists the PRs that would be processed, starts no agent and costs nothing.
+
+A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.js`; its workflows then use the same variable and secrets.
 
 **GitLab**
 - Group access token (role Developer, scopes `api`, `write_repository`) as the masked variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` and optionally `MAINT_GROUP`.
