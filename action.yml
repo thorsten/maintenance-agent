@@ -1,0 +1,75 @@
+name: Maintenance Agent
+description: >-
+  Makes Renovate and Dependabot pull requests mergeable: a Claude Code agent fixes merge
+  conflicts and red CI, a human reviews and merges.
+
+# The interface for other repos. The logic is in scripts/action.sh; further settings are
+# environment variables on the step, see "GitHub Action" in the README.
+inputs:
+  app-client-id:
+    description: Client ID of the GitHub App (not the App ID)
+    required: true
+  app-private-key:
+    description: Private key of the GitHub App
+    required: true
+  anthropic-api-key:
+    description: Anthropic API key. Leave empty if the model access comes from the environment of the step
+    required: false
+    default: ''
+  owner:
+    description: User or organisation whose repos are searched. Default is the owner of the calling repo
+    required: false
+    default: ''
+  max-prs:
+    description: Upper limit of pull requests per run
+    required: false
+    default: '5'
+  dry-run:
+    description: '"true": do not push, comment or label'
+    required: false
+    default: 'false'
+  list-only:
+    description: '"true": only list what would be processed, start no agent'
+    required: false
+    default: 'false'
+  only-pr:
+    description: Process only this pull request, "owner/repo#123" or its URL
+    required: false
+    default: ''
+  isolated:
+    description: '"true": run the agent in a container of its own that gets no platform token'
+    required: false
+    default: 'false'
+  image:
+    description: Docker image to use instead of the published image of this version
+    required: false
+    default: ''
+  pass-env:
+    description: Comma-separated names of further environment variables to hand to the run
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      id: token
+      with:
+        client-id: ${{ inputs.app-client-id }}
+        private-key: ${{ inputs.app-private-key }}
+        owner: ${{ inputs.owner || github.repository_owner }}
+
+    - name: Maintenance Agent
+      shell: bash
+      env:
+        MA_TOKEN: ${{ steps.token.outputs.token }}
+        MA_OWNER: ${{ inputs.owner || github.repository_owner }}
+        MA_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        MA_MAX_PRS: ${{ inputs.max-prs }}
+        MA_DRY_RUN: ${{ inputs.dry-run }}
+        MA_LIST_ONLY: ${{ inputs.list-only }}
+        MA_ONLY_PR: ${{ inputs.only-pr }}
+        MA_ISOLATED: ${{ inputs.isolated }}
+        MA_IMAGE: ${{ inputs.image }}
+        MA_PASS_ENV: ${{ inputs.pass-env }}
+      run: '"$GITHUB_ACTION_PATH/scripts/action.sh"'

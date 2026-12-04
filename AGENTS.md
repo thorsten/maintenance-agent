@@ -27,6 +27,7 @@ Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`. Every be
 - `bin/run.sh` is platform-neutral and knows no API. Everything platform-specific lives in `adapters/<platform>.sh`.
 - `lib/common.sh` contains the shared helpers (`log`, `die`, `require_env`, `require_cmd`, `load_env_file`, `git_auth`, `basic_auth`, `urlencode`, `log_excerpt`, `branch_prefixes_json`, `more_pages`).
 - The pipelines (`.github/workflows/`, `.gitlab-ci.yml`, `azure/`) only build the image and call `bin/run.sh` or Renovate. Logic does not belong there.
+- `action.yml` is the GitHub Action other repos use (`uses: thorsten/maintenance-agent@v…`); `.github/workflows/agent.yml` uses it too, as `./`. It holds no logic: that is in `scripts/action.sh`. Its inputs and the list of variables the script passes into the container (`PASSED`) are public interface. Renaming or removing one is a breaking change.
 
 - `site/` is the project website (GitHub Pages, deployed by `.github/workflows/pages.yml`). Plain HTML, CSS and JavaScript without a build step, no inline styles or scripts and no external resources: the content security policy in the pages forbids them. If a change alters what the site describes (options, flow, guarantees), update the site too.
 
@@ -54,7 +55,7 @@ A change to the contract affects all three adapters and `tests/mock-adapter.sh`.
 - Bash with `set -euo pipefail`, `[[ ]]`, `local` for all function variables, variables always quoted. Read and build JSON exclusively with `jq`, never by string concatenation.
 - Comments, log messages, PR texts, docs and identifiers are in English.
 - Logs go through `log` to stderr. stdout is the data channel (`adapter_list`).
-- New configuration: environment variable with a default at the top of `bin/run.sh` (or in the adapter's header comment) **and** a row in the README table.
+- New configuration: environment variable with a default at the top of `bin/run.sh` (or in the adapter's header comment) **and** a row in the README table **and**, unless it only makes sense outside of GitHub, its name in `PASSED` in `scripts/action.sh` and in the list under "GitHub Action" in the README. Never pass the environment into the container wholesale.
 - No new runtime dependencies beyond `git`, `curl`, `jq`, `claude` without updating `require_cmd` and the `Dockerfile` as well.
 
 ## Commits
