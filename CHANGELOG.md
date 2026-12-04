@@ -5,6 +5,10 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.6.1 (2026-12-04)
+
+No user-facing changes.
+
 ## 0.6.0 (2026-12-04)
 
 ### Features
