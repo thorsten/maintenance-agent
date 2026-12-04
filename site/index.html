@@ -95,41 +95,51 @@
       </ul>
 
       <h2>Try it</h2>
-      <p class="text">Clone the repository, copy <code>.env.example</code> to <code>.env</code> and fill in the platform token. Then check the setup. This is free and writes nothing:</p>
+      <p class="text">On GitHub there is nothing to clone or install. One step in a workflow of your own creates the token of your GitHub App and runs the agent in the published image. Start with <code>list-only</code>: it shows which pull requests would be processed, starts no agent and costs nothing:</p>
       <div class="command">
-        <pre><code id="doctor-command">bin/run.sh --doctor</code></pre>
-        <button type="button" class="copy" data-copy="doctor-command" hidden>Copy</button>
+        <pre><code id="action-list-command">- uses: thorsten/maintenance-agent@v0.6.1
+  with:
+    app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
+    app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
+    anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+    list-only: true</code></pre>
+        <button type="button" class="copy" data-copy="action-list-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">See which pull requests would be processed, also free:</p>
+      <p class="text">Then let the agent work on one pull request without pushing, commenting or labelling. This starts Claude Code and costs money:</p>
       <div class="command">
-        <pre><code id="list-command">bin/run.sh --list</code></pre>
-        <button type="button" class="copy" data-copy="list-command" hidden>Copy</button>
+        <pre><code id="action-dry-command">- uses: thorsten/maintenance-agent@v0.6.1
+  with:
+    app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
+    app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
+    anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+    dry-run: true
+    only-pr: 'owner/repo#123'</code></pre>
+        <button type="button" class="copy" data-copy="action-dry-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">Let the agent work on one pull request without pushing, commenting or labelling. This starts Claude Code and costs money:</p>
-      <div class="command">
-        <pre><code id="dry-command">bin/run.sh --dry-run --pr 'owner/repo#123'</code></pre>
-        <button type="button" class="copy" data-copy="dry-command" hidden>Copy</button>
-        <span class="copy-status" role="status"></span>
-      </div>
-      <p class="text">These commands need <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. The published Docker image brings them along and needs no clone, only the <code>.env</code> file. The same check with it:</p>
+      <p class="text">Without <code>dry-run</code> and <code>only-pr</code>, and with a schedule on the workflow, the same step is the nightly run. The <a href="https://github.com/thorsten/maintenance-agent#github-action">README</a> has the complete workflow and every input.</p>
+
+      <h3 class="sub">GitLab, Azure DevOps or your own machine</h3>
+      <p class="text">The published Docker image needs no clone either, only a <code>.env</code> file with the platform token, written after <a href="https://github.com/thorsten/maintenance-agent/blob/main/.env.example"><code>.env.example</code></a>. Check the setup first. This is free and writes nothing:</p>
       <div class="command">
         <pre><code id="image-command">docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --doctor</code></pre>
         <button type="button" class="copy" data-copy="image-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">For the nightly runs on GitHub, one step in a scheduled workflow of your own is enough. The action creates the token of your GitHub App and runs the agent in the published image:</p>
+      <p class="text">See which pull requests would be processed, also free:</p>
       <div class="command">
-        <pre><code id="action-command">- uses: thorsten/maintenance-agent@v0.6.0
-  with:
-    app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
-    app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
-    anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}</code></pre>
-        <button type="button" class="copy" data-copy="action-command" hidden>Copy</button>
+        <pre><code id="image-list-command">docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --list</code></pre>
+        <button type="button" class="copy" data-copy="image-list-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">The <a href="https://github.com/thorsten/maintenance-agent#github-action">README</a> has the complete workflow and every input. For GitLab and Azure DevOps, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and pipeline schedules.</p>
+      <p class="text">One pull request without pushing, commenting or labelling. This costs money:</p>
+      <div class="command">
+        <pre><code id="image-dry-command">docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --dry-run --pr 'owner/repo#123'</code></pre>
+        <button type="button" class="copy" data-copy="image-dry-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">With a clone of the repository the same options go to <code>bin/run.sh</code>, which needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. For the pipelines on GitLab and Azure DevOps, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and schedules.</p>
 
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process. By default agent and pipeline still share one container; with one setting the agent runs in a container of its own that gets the pull request's working copy and the model access, nothing else. A review of every pull request stays mandatory.</p>

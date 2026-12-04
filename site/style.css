@@ -118,6 +118,8 @@ address { font-style: normal; }
 h1 { font-size: clamp(2rem, 6vw, 3rem); line-height: 1.15; margin: 2.5rem 0 0.75rem; }
 h2 { font-size: 1.5rem; margin: 3rem 0 0.75rem; }
 h3 { font-size: 1.125rem; margin: 0 0 0.25rem; }
+/* A subsection of a text section, unlike the h3 of a feature card. */
+h3.sub { margin: 2rem 0 0.5rem; }
 .lead { font-size: 1.25rem; color: var(--muted); max-width: 42rem; margin: 0 0 1.5rem; }
 
 .button {
