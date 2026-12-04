@@ -60,7 +60,9 @@ workflow's `GITHUB_TOKEN`; no new secret is needed.
    `image.yml` (`--version` of the orchestrator, of `claude` and of `composer`), then pushes the
    image by digest without a tag and hands the digest to the next job as a job output.
 3. **`manifest`**: joins the two digests into one multi-platform manifest with
-   `docker buildx imagetools create` and gives it the tags below. It runs only if both builds
+   `docker buildx imagetools create` and gives it the tags below. It asks `scripts/image-tags.sh`
+   for them at that moment, not before the builds: if a newer release was tagged while they ran,
+   `latest` and the minor tag stay with that one. It runs only if both builds
    succeeded, so a half-published release cannot get a tag.
 
 The workflow uses the plain `docker` CLI that the runner ships, as `image.yml` and `agent.yml` do.

@@ -31,7 +31,6 @@ jobs:
     outputs:
       tag: ${{ steps.tags.outputs.tag }}
       version: ${{ steps.tags.outputs.version }}
-      tags: ${{ steps.tags.outputs.tags }}
     steps:
       # The checkout of the run, not of the tag: a manual run for an older release uses the
       # current script. All tags are needed to tell whether this release is the newest.
@@ -41,8 +40,9 @@ jobs:
           persist-credentials: false
 
       # Stops here unless the tag is a release tag whose VERSION file agrees with it. The later
-      # jobs only use the outputs of this step, never the input itself.
-      - name: Image tags
+      # jobs only use the outputs of this step, never the input itself. The image tags are only
+      # shown here: the manifest job works them out again when it writes them.
+      - name: Release tag
         id: tags
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -51,9 +51,8 @@ jobs:
           {
             echo "tag=$TAG"
             echo "version=${TAG#v}"
-            echo "tags=$(tr '\n' ' ' <<<"$tags")"
           } >>"$GITHUB_OUTPUT"
-          echo "Publishing $TAG as: $(tr '\n' ' ' <<<"$tags")"
+          echo "Publishing $TAG, as of now with the tags: $(tr '\n' ' ' <<<"$tags")"
 
   build:
     name: Build (${{ matrix.arch }})
@@ -100,8 +99,9 @@ jobs:
           )
 
           # Build into the local Docker first and start what the image is for, as image.yml does.
-          docker buildx build "${labels[@]}" --load -t maintenance-agent:check .
-          [[ "$(docker run --rm maintenance-agent:check --version)" == *"$VERSION"* ]]
+          docker buildx build "${labels[@]}" --provenance=false --load -t maintenance-agent:check .
+          [[ "$(docker run --rm maintenance-agent:check --version)" == *"$VERSION"* ]] \
+            || { echo "the image does not report version $VERSION" >&2; exit 1; }
           docker run --rm --entrypoint claude maintenance-agent:check --version
           docker run --rm --entrypoint composer maintenance-agent:check --version
 
@@ -121,27 +121,37 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      contents: read
       packages: write
     steps:
+      # As in the check job: the checkout of the run, with all tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The image tags are worked out now, not before the builds: a newer release may have been
+      # tagged while they ran, and then "latest" and the minor tag belong to that one.
       - name: Join the architectures and tag
         env:
+          TAG: ${{ needs.check.outputs.tag }}
           VERSION: ${{ needs.check.outputs.version }}
-          TAGS: ${{ needs.check.outputs.tags }}
           AMD64: ${{ needs.build.outputs.amd64 }}
           ARM64: ${{ needs.build.outputs.arm64 }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           [[ "$AMD64" == sha256:* && "$ARM64" == sha256:* ]] \
             || { echo "a digest is missing: amd64='$AMD64' arm64='$ARM64'" >&2; exit 1; }
+          tags="$(scripts/image-tags.sh "$TAG")"
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
           args=()
-          for tag in $TAGS; do
+          for tag in $tags; do
             args+=(--tag "$IMAGE:$tag")
           done
           docker buildx imagetools create "${args[@]}" "$IMAGE@$AMD64" "$IMAGE@$ARM64"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
           {
-            echo "Published \`$IMAGE\` with the tags: \`${TAGS% }\`"
+            echo "Published \`$IMAGE\` with the tags: $(tr '\n' ' ' <<<"$tags")"
             echo
             echo "A new package is private at first. Make it public once in the package settings."
           } >>"$GITHUB_STEP_SUMMARY"

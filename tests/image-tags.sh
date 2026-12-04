@@ -98,4 +98,16 @@ expect v0.2.0 "0.2.0 0.2"
 (cd "$T" && [[ "$("$R/scripts/image-tags.sh" v0.2.0 | head -n 1)" == "0.2.0" ]]) \
   || fail "call from another directory"
 
+# --- The major version counts in every comparison ----------------------------
+release 1.2.3
+release 1.2.4
+release 2.0.0
+release 2.2.9
+expect v2.2.9 "2.2.9 2.2 latest"
+expect v2.0.0 "2.0.0 2.0"
+# v2.2.9 has the same minor number and a higher patch, but is another major version.
+expect v1.2.4 "1.2.4 1.2"
+expect v1.2.3 "1.2.3"
+expect v0.10.10 "0.10.10 0.10"
+
 echo "Image tags test passed"
