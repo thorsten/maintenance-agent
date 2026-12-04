@@ -5,6 +5,17 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.5.0 (2026-12-04)
+
+### Features
+
+- publish the Docker image for amd64 and arm64 with every release (641d4b1)
+
+### Fixes
+
+- name the image tags when they are written, not before the builds (8c557a0)
+- write the name as Maintenance Agent in PR comments, run summary and website (08f845d)
+
 ## 0.4.0 (2026-12-03)
 
 ### Features
