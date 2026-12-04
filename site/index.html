@@ -113,7 +113,13 @@
         <button type="button" class="copy" data-copy="dry-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">It needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI, or the Docker image from the repository. For the nightly runs, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and pipeline schedules for each platform.</p>
+      <p class="text">These commands need <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. The published Docker image brings them along and needs no clone, only the <code>.env</code> file. The same check with it:</p>
+      <div class="command">
+        <pre><code id="image-command">docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --doctor</code></pre>
+        <button type="button" class="copy" data-copy="image-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">For the nightly runs, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and pipeline schedules for each platform.</p>
 
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process. By default agent and pipeline still share one container; with one setting the agent runs in a container of its own that gets the pull request's working copy and the model access, nothing else. A review of every pull request stays mandatory.</p>

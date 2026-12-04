@@ -36,6 +36,14 @@ There is at most one agent run per PR: if the last commit is already from the ag
 
 ## Setup
 
+**Image.** Every release is published as a Docker image for amd64 and arm64: `ghcr.io/thorsten/maintenance-agent`. It holds the orchestrator, the Claude Code CLI and the toolchains, so a setup can be checked without cloning this repo. Put the variables from [`.env.example`](.env.example) into a file `.env`, then:
+
+```bash
+docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --doctor
+```
+
+Every [option](#command-line) works the same way, e.g. `--list` instead of `--doctor`. The tags are listed under [Releases](#releases). The pipelines below do not use the published image: they build it from their checkout, so a run always matches the checked-out state.
+
 **GitHub**
 - Create a GitHub App (repository permissions: Contents, Pull requests, Issues, Workflows each Read & Write; Actions, Checks and Commit statuses Read) and install it on the desired repos.
 - In this repo: variable `MAINT_APP_CLIENT_ID` (the Client ID of the app, not the App ID), secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`.
@@ -100,6 +108,8 @@ The container runs as the user of the orchestrator (so both can work on the file
 docker build -t maintenance-agent .
 AGENT_IMAGE=maintenance-agent bin/run.sh --dry-run --pr 'owner/repo#123'
 ```
+
+The published image works as well: `AGENT_IMAGE=ghcr.io/thorsten/maintenance-agent:0.4.0`. Name a version there, so the agent's tools only change when you raise it.
 
 An image that is not present locally is pulled once before the first PR; if that fails, the run stops with an error. If Docker cannot start the container for a PR (exit codes 125 to 127), that PR counts as an error of the run: it gets no comment and no label and is tried again next time.
 
@@ -178,6 +188,7 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 - The agent's environment has no GPU. End-to-end tests that need WebGL can fail there although nothing is wrong with the update; such a PR ends as `needs-human`. Seen in one run with `AGENT_IMAGE`, not investigated further.
 - The image ships Node, PHP 8.5 (build argument `PHP_VERSION`) and the system libraries for headless Chromium, so that end-to-end tests can run (build argument `PLAYWRIGHT_BROWSERS`, e.g. `chromium firefox webkit`). Add other runtimes in the `Dockerfile`.
 - The Renovate image is pinned to a version and digest, the GitHub actions to commit SHAs. Renovate raises the action SHAs and the image in `.gitlab-ci.yml` when it covers this repo. No manager of Renovate reads the image inside the `docker run` lines of `.github/workflows/renovate.yml` and `azure/renovate.yml`; a custom manager in `renovate.json` finds it there, and a group puts all three into one PR. If you change those lines, keep the form `image:version@sha256:digest`, or the custom manager no longer matches. The `Dockerfile` pins the base image and Composer to a version and digest and the npm packages (Claude Code, Corepack, Playwright) to a version; `renovate.json` lets Renovate raise those too. Not pinned are the Debian and PHP packages installed with `apt-get` and the runner images of the pipelines.
+- **The published image has not been pulled by anyone but its workflow yet.** It is built once per release with the defaults of the `Dockerfile` (PHP 8.5, Chromium libraries). Another PHP version, other browsers or further runtimes still need an image of your own, built from the `Dockerfile` or on top of the published one. The Debian and PHP packages in it are the ones the package servers offered on the day of the release.
 
 ## Testing locally
 
@@ -198,18 +209,33 @@ bin/run.sh --dry-run --max-prs 1
 
 # The same without an env file
 PLATFORM=github GITHUB_TOKEN=… GITHUB_OWNER=… LIST_ONLY=1 bin/run.sh
+
+# The same with the published image instead of a clone
+docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --list
 ```
+
+`docker run --env-file` reads the file itself and is stricter than `bin/run.sh`: it takes everything after the `=` literally, so write the values without quotes and without `export`.
 
 ## Releases
 
 Versions follow [Semantic Versioning](https://semver.org) and are git tags of the form `v1.2.3`. `bin/run.sh --version` shows the version; every run logs it. The changes per release are in the [changelog](CHANGELOG.md). To stay on a known state, let your pipeline check out a tag instead of `main`.
+
+Pushing a release tag also publishes the Docker image `ghcr.io/thorsten/maintenance-agent` for amd64 and arm64 (`.github/workflows/publish.yml`):
+
+| Image tag | Points to |
+|---|---|
+| `1.2.3` | Exactly that release, never moved |
+| `1.2` | The newest patch release of that minor version |
+| `latest` | The newest release |
+
+There is no tag for the major version alone while the version is below 1.0.0. A release from before this workflow, or one whose publishing failed, is published by starting the workflow by hand with its tag.
 
 A breaking change is one that requires action from someone who runs the agent or reads its output: a renamed or removed environment variable or option, a changed default, a change to the adapter contract, to the label `needs-human` or to the format of the PR comment and its `STATUS:` line. While the version is below 1.0.0, a breaking change raises the minor version.
 
 ```bash
 scripts/release.sh --dry-run 0.2.0   # show the changelog section, change nothing
 scripts/release.sh 0.2.0             # checks, VERSION, CHANGELOG.md, website, commit, tag
-git push origin main v0.2.0          # publishing stays a manual step
+git push origin main v0.2.0          # a manual step; the pushed tag publishes the image
 ```
 
 The changelog section is built from the commit messages since the last tag: `feat` becomes a feature, `fix`, `perf` and `revert` a fix, and a `!` after the type or a `BREAKING CHANGE:` footer a breaking change. Other types are left out.
