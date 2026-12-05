@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Cuts a release: runs the checks, sets VERSION, writes the section in CHANGELOG.md from the
 # commit messages since the last tag, puts version and date on the website (site/index.html),
-# raises the version in the workflow examples of README and website, commits and tags. It does
-# not push.
+# raises the version in the workflow examples and the setup command of README and website and in
+# scripts/setup-github.sh, commits and tags. It does not push.
 #
 # Usage: scripts/release.sh [--dry-run] <version>     e.g. scripts/release.sh 0.2.0
 #   --dry-run   print the changelog section and change nothing
@@ -132,11 +132,18 @@ cat "$tmp" >"$SITE"
 # The workflow examples in README and website name the action with a release tag. A commit SHA
 # in an example is left alone.
 for file in README.md "$SITE"; do
-  sed -E "s/(maintenance-agent@v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" "$file" >"$tmp"
+  sed -E -e "s/(maintenance-agent@v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" \
+    -e "s/(setup-github\.sh\?ref=v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" "$file" >"$tmp"
   cat "$tmp" >"$file"
 done
 
-git add VERSION CHANGELOG.md README.md "$SITE"
+# The setup script writes workflow files with the action of its own release. "cat >" keeps the
+# file's executable bit.
+SETUP=scripts/setup-github.sh
+sed -E "s/^RELEASE=v[0-9]+\.[0-9]+\.[0-9]+$/RELEASE=v$version/" "$SETUP" >"$tmp"
+cat "$tmp" >"$SETUP"
+
+git add VERSION CHANGELOG.md README.md "$SITE" "$SETUP"
 git commit --quiet -m "chore(release): $version"
 git tag -a "v$version" -m "v$version"
 

@@ -92,6 +92,15 @@ for file in README.md site/index.html; do
 done
 g show --stat --format= HEAD | grep -q "README.md" || fail "README not part of the release commit"
 
+# The setup script names its release, and its download command the same one.
+grep -qx 'RELEASE=v0.1.0' "$R/scripts/setup-github.sh" || fail "setup script: RELEASE not raised"
+[[ -x "$R/scripts/setup-github.sh" ]] || fail "setup script: no longer executable"
+for file in README.md site/index.html; do
+  refs="$(grep -o 'setup-github.sh?ref=v[0-9][0-9.]*' "$R/$file" | sort -u)"
+  [[ "$refs" == "setup-github.sh?ref=v0.1.0" ]] || fail "$file: setup command not raised: $refs"
+done
+g show --stat --format= HEAD | grep -q "scripts/setup-github.sh" || fail "setup script not in the release commit"
+
 section() { # heading: prints the entries below it
   awk -v h="### $1" '$0 == h { on = 1; next } /^##/ { on = 0 } on' "$R/CHANGELOG.md"
 }
@@ -112,6 +121,7 @@ release 0.1.1 2>/dev/null
 [[ "$(grep -n '^## ' "$R/CHANGELOG.md" | head -n 1)" == *"## 0.1.1 ("* ]] || fail "newest section not on top"
 grep -q 'id="release">Version 0.1.1, released on ' "$R/site/index.html" || fail "website: second release not shown"
 grep -q 'maintenance-agent@v0.1.0' "$R/README.md" "$R/site/index.html" && fail "examples: second release not raised"
+grep -qx 'RELEASE=v0.1.1' "$R/scripts/setup-github.sh" || fail "setup script: second release not raised"
 [[ "$(grep -c '^## ' "$R/CHANGELOG.md")" == "2" ]] || fail "changelog: section count"
 [[ "$(grep -c "first version" "$R/CHANGELOG.md")" == "1" ]] || fail "changelog: old commits listed again"
 [[ "$(grep -c "chore(release)" "$R/CHANGELOG.md")" == "0" ]] || fail "changelog: release commit listed"
