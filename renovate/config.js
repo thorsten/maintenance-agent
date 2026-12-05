@@ -11,6 +11,8 @@ module.exports = {
   extends: ['config:recommended'],
   labels: ['dependencies', 'renovate'],
   branchPrefix: 'renovate/',
+  // No "Dependency Dashboard" issue in every discovered repo.
+  dependencyDashboard: false,
 
   // Let fresh releases sit for a few days (protection against compromised packages).
   minimumReleaseAge: '3 days',
