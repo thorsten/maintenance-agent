@@ -48,6 +48,9 @@ jobs:
       - name: Action test
         run: bash tests/action.sh
 
+      - name: Site test
+        run: bash tests/site.sh
+
   commits:
     name: Commit messages
     runs-on: ubuntu-24.04

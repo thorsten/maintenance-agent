@@ -35,6 +35,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `scripts/release.sh` | Cuts a release: checks, version, changelog, commit, tag |
 | `tests/release.sh` | Checks the release script on a copy of the repo |
 | `site/` | Project website, published to GitHub Pages by `.github/workflows/pages.yml` |
+| `tests/site.sh` | Checks the website statically: content security policy, links, release line |
 | `docs/known-limitations.md` | What has not run for real yet and where the agent reaches its limits |
 
 ## Setup

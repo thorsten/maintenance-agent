@@ -13,6 +13,7 @@ bash -n bin/run.sh lib/common.sh adapters/*.sh       # syntax
 bash tests/release.sh                                # must end with "Release test passed"
 bash tests/image-tags.sh                             # must end with "Image tags test passed"
 bash tests/action.sh                                 # must end with "Action test passed"
+bash tests/site.sh                                   # must end with "Site test passed"
 shellcheck bin/run.sh lib/common.sh adapters/*.sh scripts/*.sh tests/*.sh   # if installed
 ```
 
@@ -21,6 +22,8 @@ The smoke test only needs `git`, `jq` and `bash`. It creates a local bare repo, 
 The adapter test (`tests/adapters.sh`) replaces `curl` with a function that answers from the sample responses in `tests/fixtures/<platform>/`. The samples are written after the API documentation, not recorded: only the GitHub adapter has run against its real platform, GitLab and Azure DevOps have not. If you change an adapter, extend the samples to what the respective API really returns and state in your result what remained unverified.
 
 Every behaviour change in `bin/run.sh` gets a case in `tests/smoke.sh`. Every behaviour change in an adapter gets a case in `tests/adapters.sh`. Every behaviour change in `scripts/release.sh` gets a case in `tests/release.sh`. Every behaviour change in `scripts/image-tags.sh` gets a case in `tests/image-tags.sh`. Every behaviour change in `scripts/action.sh` gets a case in `tests/action.sh`.
+
+The site test (`tests/site.sh`) checks `site/` statically: the rules of the content security policy, local links and anchors, the release line and the flow graphic. It renders nothing; look at a layout change in a browser, light and dark, wide and narrow. A new rule for the site gets a check there, together with a broken copy that proves the check finds it.
 
 ## Architecture in brief
 
