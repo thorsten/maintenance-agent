@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Checks the pipeline templates for other projects statically: they carry the Renovate rules of
+# renovate/config.json, pin the same Renovate image as the pipelines of this repo and run the
+# published image of the current version. Needs bash and jq. Renders and runs nothing.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+
+fail() { echo "FAILED: $*" >&2; exit 1; }
+
+GITLAB="$ROOT/gitlab/maintenance-agent.yml"
+AZURE_AGENT="$ROOT/azure/maintenance-agent.yml"
+AZURE_RENOVATE="$ROOT/azure/renovate.yml"
+CONFIG="$ROOT/renovate/config.json"
+
+# renovate_config <file>: prints the YAML block scalar after "RENOVATE_CONFIG: |", unindented.
+renovate_config() {
+  awk '
+    /^[[:space:]]*RENOVATE_CONFIG: \|[[:space:]]*$/ { on = 1; indent = -1; next }
+    on {
+      if ($0 ~ /^[[:space:]]*$/) { print ""; next }
+      match($0, /^[ ]*/)
+      if (indent < 0) indent = RLENGTH
+      if (RLENGTH < indent) exit
+      print substr($0, indent + 1)
+    }' "$1"
+}
+
+# same_config <file>: the RENOVATE_CONFIG of the file says what renovate/config.json says. The
+# top-level description of config.json is a comment for this repo and stays out.
+same_config() {
+  local got want
+  got="$(renovate_config "$1" | jq -S . 2>/dev/null)" || return 1
+  [[ -n "$got" ]] || return 1
+  want="$(jq -S 'del(.description)' "$CONFIG")"
+  [[ "$got" == "$want" ]]
+}
+
+# top_level_ok <file>: every line that starts in the first column is a comment or a key. This is
+# no YAML parser, but it catches a comment that lost its "#".
+top_level_ok() {
+  awk '!/^(#|[[:space:]]|$)/ && !/^[A-Za-z0-9_.-]+:/ { print FILENAME ":" NR ": " $0; bad = 1 }
+       END { exit bad }' "$1" >&2
+}
+for file in "$GITLAB" "$AZURE_AGENT" "$AZURE_RENOVATE"; do
+  top_level_ok "$file" || fail "${file#"$ROOT"/}: a line above starts in the first column and is no key"
+done
+sed '2s/^# //' "$GITLAB" >"$T/uncommented.yml"
+if top_level_ok "$T/uncommented.yml" 2>/dev/null; then fail "check does not find a comment without #"; fi
+
+jq -e . "$CONFIG" >/dev/null || fail "renovate/config.json is not JSON"
+# GitLab expands $NAME in the value of a variable: the config must not hold a dollar sign.
+if grep -q '\$' "$CONFIG"; then fail "renovate/config.json holds a \$, GitLab would expand it"; fi
+
+for file in "$GITLAB" "$AZURE_RENOVATE"; do
+  same_config "$file" || fail "${file#"$ROOT"/}: RENOVATE_CONFIG differs from renovate/config.json"
+done
+
+# A broken copy proves that the check finds a difference.
+sed 's/"prConcurrentLimit": 5/"prConcurrentLimit": 6/' "$GITLAB" >"$T/broken.yml"
+if same_config "$T/broken.yml"; then fail "check does not find a changed rule"; fi
+sed '/RENOVATE_CONFIG: |/,$d' "$GITLAB" >"$T/none.yml"
+if same_config "$T/none.yml"; then fail "check does not find a missing RENOVATE_CONFIG"; fi
+
+# One Renovate image, pinned to version and digest, everywhere.
+renovate_images="$(grep -ho 'ghcr.io/renovatebot/renovate:[^ ]*' "$GITLAB" "$AZURE_RENOVATE" \
+  "$ROOT/.gitlab-ci.yml" "$ROOT/.github/workflows/renovate.yml" | sort -u)"
+[[ "$(printf '%s\n' "$renovate_images" | wc -l | tr -d ' ')" == "1" ]] \
+  || fail "the pipelines pin different Renovate images: $renovate_images"
+[[ "$renovate_images" =~ ^ghcr\.io/renovatebot/renovate:[0-9]+\.[0-9]+\.[0-9]+@sha256:[a-f0-9]{64}$ ]] \
+  || fail "Renovate image not pinned to version and digest: $renovate_images"
+
+# The agent runs the published image of the current version.
+version="$(head -n 1 "$ROOT/VERSION")"
+for file in "$GITLAB" "$AZURE_AGENT"; do
+  images="$(grep -o 'ghcr.io/thorsten/maintenance-agent:[^ ]*' "$file" | sort -u)"
+  [[ "$images" == "ghcr.io/thorsten/maintenance-agent:$version" ]] \
+    || fail "${file#"$ROOT"/}: image is not the one of version $version: $images"
+done
+includes="$(grep -o 'thorsten/maintenance-agent/v[0-9.]*/gitlab/' "$GITLAB" | sort -u)"
+[[ "$includes" == "thorsten/maintenance-agent/v$version/gitlab/" ]] \
+  || fail "gitlab template: include address is not the one of version $version: $includes"
+
+# The jobs list or repair the merge requests, they do not work on the checkout.
+[[ "$(grep -c 'GIT_STRATEGY: none' "$GITLAB")" == "2" ]] || fail "gitlab template: a job clones the project"
+grep -q -- '- checkout: none' "$AZURE_AGENT" || fail "azure agent: checks out the repo"
+grep -q -- '- checkout: none' "$AZURE_RENOVATE" || fail "azure renovate: checks out the repo"
+# Without MAINT_MODE the templates only list. The ${...} is meant literally.
+# shellcheck disable=SC2016
+grep -qF 'MAINT_MODE="${MAINT_MODE:-list}"' "$GITLAB" || fail "gitlab template: MAINT_MODE has no default list"
+# shellcheck disable=SC2016
+grep -qF 'MAINT_MODE="${MAINT_MODE:-list}"' "$AZURE_AGENT" || fail "azure agent: MAINT_MODE has no default list"
+
+echo "Templates test passed"

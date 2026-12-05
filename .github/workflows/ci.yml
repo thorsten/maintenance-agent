@@ -54,6 +54,9 @@ jobs:
       - name: Setup test
         run: bash tests/setup.sh
 
+      - name: Templates test
+        run: bash tests/templates.sh
+
   commits:
     name: Commit messages
     runs-on: ubuntu-24.04

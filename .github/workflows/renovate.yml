@@ -27,7 +27,7 @@ jobs:
         env:
           RENOVATE_TOKEN: ${{ steps.token.outputs.token }}
           RENOVATE_PLATFORM: github
-          RENOVATE_CONFIG_FILE: /cfg/config.js
+          RENOVATE_CONFIG_FILE: /cfg/config.json
           # Optional repository variable, e.g. "my-org/app-*,my-org/site".
           RENOVATE_AUTODISCOVER_FILTER: ${{ vars.RENOVATE_AUTODISCOVER_FILTER }}
           LOG_LEVEL: info

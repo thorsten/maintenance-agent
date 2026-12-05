@@ -29,7 +29,7 @@ renovate:
     RENOVATE_PLATFORM: gitlab
     RENOVATE_ENDPOINT: $CI_API_V4_URL
     RENOVATE_TOKEN: $MAINT_GITLAB_TOKEN
-    RENOVATE_CONFIG_FILE: renovate/config.js
+    RENOVATE_CONFIG_FILE: renovate/config.json
     LOG_LEVEL: info
   script:
     - renovate

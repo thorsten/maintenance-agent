@@ -6,10 +6,11 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "The Renovate image inside the docker run lines of the pipelines, which no manager reads",
+      "description": "The Renovate image inside the docker run lines of the pipelines and in the GitLab template, which no manager reads",
       "managerFilePatterns": [
         "/^\\.github/workflows/renovate\\.yml$/",
-        "/^azure/renovate\\.yml$/"
+        "/^azure/renovate\\.yml$/",
+        "/^gitlab/maintenance-agent\\.yml$/"
       ],
       "matchStrings": [
         "\\s(?<depName>ghcr\\.io/renovatebot/renovate):(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
@@ -19,7 +20,7 @@
   ],
   "packageRules": [
     {
-      "description": "One PR for the Renovate image in all three pipelines",
+      "description": "One PR for the Renovate image in all pipelines and templates",
       "matchPackageNames": [
         "ghcr.io/renovatebot/renovate"
       ],

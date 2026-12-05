@@ -1,3 +1,6 @@
+# Renovate for Azure DevOps. Works without a copy of this repo: copy this file into any repo and
+# create a pipeline from it. It carries the rules of renovate/config.json in RENOVATE_CONFIG;
+# tests/templates.sh checks that both match.
 # Pipeline variables (secret): MAINT_AZURE_PAT, optional GITHUB_COM_TOKEN.
 # Pipeline variable (not secret), optional: RENOVATE_AUTODISCOVER_FILTER, e.g. "my-project/app-*".
 # Azure puts a non-secret variable into the environment of the script by itself.
@@ -14,6 +17,9 @@ pool:
   vmImage: ubuntu-latest
 
 steps:
+  # Renovate clones the repos it updates itself.
+  - checkout: none
+
   # Pinned to version and digest. Raise both together.
   - script: |
       # Hand the filter over only when it is set: an empty value is not "no filter".
@@ -23,15 +29,60 @@ steps:
       fi
       docker run --rm \
         -e RENOVATE_TOKEN -e RENOVATE_PLATFORM -e RENOVATE_ENDPOINT \
-        -e RENOVATE_CONFIG_FILE -e GITHUB_COM_TOKEN -e LOG_LEVEL \
+        -e RENOVATE_CONFIG -e GITHUB_COM_TOKEN -e LOG_LEVEL \
         "${filter[@]}" \
-        -v "$(Build.SourcesDirectory)/renovate:/cfg:ro" \
         ghcr.io/renovatebot/renovate:45.12.1@sha256:2b85a6298319d2e1261293e00cec9009cbf47915f69828219e7c87c1b861f8ce
     displayName: Renovate
     env:
       RENOVATE_TOKEN: $(MAINT_AZURE_PAT)
       RENOVATE_PLATFORM: azure
       RENOVATE_ENDPOINT: $(System.CollectionUri)
-      RENOVATE_CONFIG_FILE: /cfg/config.js
       GITHUB_COM_TOKEN: $(GITHUB_COM_TOKEN)
       LOG_LEVEL: info
+      RENOVATE_CONFIG: |
+        {
+          "autodiscover": true,
+          "onboarding": false,
+          "requireConfig": "optional",
+          "extends": [
+            "config:recommended"
+          ],
+          "labels": [
+            "dependencies",
+            "renovate"
+          ],
+          "branchPrefix": "renovate/",
+          "dependencyDashboard": false,
+          "minimumReleaseAge": "3 days",
+          "prConcurrentLimit": 5,
+          "prHourlyLimit": 0,
+          "packageRules": [
+            {
+              "description": "Merge small updates without review when CI is green",
+              "matchUpdateTypes": [
+                "patch",
+                "pin",
+                "digest"
+              ],
+              "automerge": true
+            },
+            {
+              "description": "Merge dev dependencies up to minor without review",
+              "matchDepTypes": [
+                "devDependencies",
+                "require-dev"
+              ],
+              "matchUpdateTypes": [
+                "minor",
+                "patch"
+              ],
+              "automerge": true
+            }
+          ],
+          "lockFileMaintenance": {
+            "enabled": true,
+            "schedule": [
+              "before 5am on monday"
+            ]
+          }
+        }

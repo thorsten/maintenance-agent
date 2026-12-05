@@ -24,9 +24,9 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `bin/run.sh` | Orchestrator, platform-neutral |
 | `action.yml`, `scripts/action.sh` | GitHub Action for other repos and the run behind it |
 | `scripts/setup-github.sh`, `tests/setup.sh` | Sets up the GitHub Action in a repo: app, values, workflow file; and its test with stubs |
+| `renovate/config.json` | Shared Renovate rules, also carried by the templates for GitLab and Azure DevOps |
 | `prompts/maintain.md` | Generic task for the agent |
 | `adapters/{github,gitlab,azure}.sh` | List PRs, comment, label, Git auth |
-| `renovate/config.js` | Shared Renovate rules |
 | `Dockerfile` | Core image with CLI and toolchains |
 | `.github/workflows/`, `.gitlab-ci.yml`, `azure/` | Scheduled pipelines per platform |
 | `gitlab/maintenance-agent.yml`, `azure/maintenance-agent.yml` | Pipelines for GitLab and Azure DevOps that run the published image, without a copy of this repo |
@@ -93,11 +93,11 @@ The [GitHub Action](#github-action) needs three values in the repo that runs it:
    Delete the `.pem` file afterwards.
 7. **Add the workflow** from [GitHub Action](#github-action) to that repo. Do the first run with `list-only: true`: it creates the app token, lists the PRs that would be processed, starts no agent and costs nothing. To switch modes with a variable instead of editing the file, see "Mode from a variable" under [GitHub Action](#github-action).
 
-A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.js`; its workflows then use the same variable and secrets.
+A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.json`; its workflows then use the same variable and secrets.
 
 **GitLab**
 
-Without a copy of this repo: include the template in the `.gitlab-ci.yml` of any project. It runs the published image of its release.
+Without a copy of this repo: include the template in the `.gitlab-ci.yml` of any project. It runs the published image of its release, and Renovate with the rules of `renovate/config.json`.
 
 ```yaml
 include:
@@ -105,20 +105,20 @@ include:
 ```
 
 - Group access token (role Developer, scopes `api`, `write_repository`) as the masked CI/CD variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) and optionally `MAINT_GROUP`.
-- A pipeline schedule with the variable `MAINT_TASK=agent`. A pipeline started by hand with that variable runs the job as well.
+- A pipeline schedule with the variable `MAINT_TASK=agent`, a few hours after one with `MAINT_TASK=renovate` (leave that one out if Renovate runs elsewhere already). A pipeline started by hand with that variable runs the job as well.
 - `MAINT_MODE`: unset, the job only lists the merge requests it would process. Set it as a CI/CD variable to `dry-run` (the agent works, writes nothing), then to `live`.
 - Further [settings](#configuration) are CI/CD variables of the same name. The job is in the stage `test`; if your `stages:` lack it, add it.
 
-With a copy of this repo, `.gitlab-ci.yml` builds the image from the checkout and runs Renovate as well: two pipeline schedules with `TASK=renovate` and `TASK=agent`.
+With a copy of this repo, `.gitlab-ci.yml` builds the image from the checkout instead: two pipeline schedules with `TASK=renovate` and `TASK=agent`.
 
 **Azure DevOps**
 
-Without a copy of this repo: copy [`azure/maintenance-agent.yml`](azure/maintenance-agent.yml) into any repo and create a pipeline from it. It runs the published image; raise the version in your copy when you update.
+Without a copy of this repo: copy [`azure/maintenance-agent.yml`](azure/maintenance-agent.yml) into any repo and create a pipeline from it. It runs the published image; raise the version in your copy when you update. For Renovate, do the same with [`azure/renovate.yml`](azure/renovate.yml): it carries the rules of `renovate/config.json` and needs no checkout either.
 
 - Service account with a PAT (Code: Read & Write, Pull Request Threads: Read & Write, Build: Read) as the secret pipeline variable `MAINT_AZURE_PAT`, plus `ANTHROPIC_API_KEY`.
 - `MAINT_MODE` as a pipeline variable that is not secret: unset lists only, `dry-run` lets the agent work without writing anything, `live` does it all. `AZURE_DEVOPS_PROJECT`, `MAX_PRS`, `REPORT_LANGUAGE` and `ONLY_PR` are passed the same way.
 
-With a copy of this repo: create one pipeline each from `azure/renovate.yml` and `azure/agent.yml`; they build the image from the checkout.
+With a copy of this repo, `azure/agent.yml` builds the image from the checkout instead.
 
 Everywhere: the account gets no merge permission on protected branches, and branch protection enforces a review.
 
@@ -311,7 +311,7 @@ Maintenance Watcher reads a status comment only if its author also opened the PR
 
 The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every open PR whose branch starts with `dependabot/`. Only the creation of the PRs differs.
 
-- Dependabot is GitHub's own service and is switched on per repo with a `.github/dependabot.yml`. There is no central configuration, so `renovate/config.js` and the Renovate pipelines play no part. If you only use Dependabot, leave the Renovate schedule disabled.
+- Dependabot is GitHub's own service and is switched on per repo with a `.github/dependabot.yml`. There is no central configuration, so `renovate/config.json` and the Renovate pipelines play no part. If you only use Dependabot, leave the Renovate schedule disabled.
 - Do not let both tools update the same ecosystem in the same repo, or you get two PRs per update.
 - To restrict the agent to one tool, set `BRANCH_PREFIX=dependabot/` or `BRANCH_PREFIX=renovate/`.
 - Once the agent has pushed to a Dependabot branch, Dependabot stops rebasing and updating that PR. This is intended, as with Renovate. To get a fresh PR, comment `@dependabot recreate`; that discards the agent's commits.

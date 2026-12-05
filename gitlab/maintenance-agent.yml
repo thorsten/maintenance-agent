@@ -1,18 +1,23 @@
-# Maintenance agent for GitLab, without a copy of this repo. Include it in the .gitlab-ci.yml of
-# any project:
+# Maintenance agent and Renovate for GitLab, without a copy of this repo. Include it in the
+# .gitlab-ci.yml of any project:
 #
 #   include:
 #     - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.10.0/gitlab/maintenance-agent.yml'
 #
-# CI/CD variables of that project (masked): MAINT_GITLAB_TOKEN, ANTHROPIC_API_KEY or
-# CLAUDE_CODE_OAUTH_TOKEN, optionally MAINT_GROUP. Then a pipeline schedule with the variable
-# MAINT_TASK=agent; a pipeline started by hand with that variable runs as well.
+# CI/CD variables of that project (masked): MAINT_GITLAB_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, optionally MAINT_GROUP. Then
+# pipeline schedules with the variable MAINT_TASK: "renovate" (e.g. 01:17) opens the update merge
+# requests, "agent" (e.g. 04:17, once their pipelines have finished) repairs them. A pipeline
+# started by hand with that variable runs as well. Leave out the Renovate schedule if Renovate
+# runs elsewhere already.
 #
 # MAINT_MODE (CI/CD variable): unset lists the merge requests it would process and starts no
 # agent, "dry-run" lets the agent work without pushing, commenting or labelling, "live" does all
 # of it. Further settings (MAX_PRS, REPORT_LANGUAGE, ...) are CI/CD variables of the same name.
 #
-# The job runs the published image of this release; scripts/release.sh raises its version.
+# The agent job runs the published image of this release; scripts/release.sh raises its version.
+# The Renovate job carries the rules of renovate/config.json in RENOVATE_CONFIG; tests/templates.sh
+# checks that both match. Optional CI/CD variables for it: RENOVATE_AUTODISCOVER_FILTER,
+# GITHUB_COM_TOKEN (changelogs from github.com).
 
 maintenance-agent:
   stage: test
@@ -31,3 +36,68 @@ maintenance-agent:
     GITLAB_GROUP: $MAINT_GROUP
   script:
     - MAINT_MODE="${MAINT_MODE:-list}" /opt/maintenance-agent/bin/run.sh
+
+maintenance-agent-renovate:
+  stage: test
+  # Pinned to version and digest. Raise both together.
+  image:
+    name: ghcr.io/renovatebot/renovate:45.12.1@sha256:2b85a6298319d2e1261293e00cec9009cbf47915f69828219e7c87c1b861f8ce
+    entrypoint: ['']
+  rules:
+    - if: $MAINT_TASK == "renovate" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")
+  timeout: 1h
+  variables:
+    GIT_STRATEGY: none
+    RENOVATE_PLATFORM: gitlab
+    RENOVATE_ENDPOINT: $CI_API_V4_URL
+    RENOVATE_TOKEN: $MAINT_GITLAB_TOKEN
+    LOG_LEVEL: info
+    RENOVATE_CONFIG: |
+      {
+        "autodiscover": true,
+        "onboarding": false,
+        "requireConfig": "optional",
+        "extends": [
+          "config:recommended"
+        ],
+        "labels": [
+          "dependencies",
+          "renovate"
+        ],
+        "branchPrefix": "renovate/",
+        "dependencyDashboard": false,
+        "minimumReleaseAge": "3 days",
+        "prConcurrentLimit": 5,
+        "prHourlyLimit": 0,
+        "packageRules": [
+          {
+            "description": "Merge small updates without review when CI is green",
+            "matchUpdateTypes": [
+              "patch",
+              "pin",
+              "digest"
+            ],
+            "automerge": true
+          },
+          {
+            "description": "Merge dev dependencies up to minor without review",
+            "matchDepTypes": [
+              "devDependencies",
+              "require-dev"
+            ],
+            "matchUpdateTypes": [
+              "minor",
+              "patch"
+            ],
+            "automerge": true
+          }
+        ],
+        "lockFileMaintenance": {
+          "enabled": true,
+          "schedule": [
+            "before 5am on monday"
+          ]
+        }
+      }
+  script:
+    - renovate
