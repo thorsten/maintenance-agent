@@ -60,7 +60,7 @@ The [GitHub Action](#github-action) needs three values in the repo that runs it:
 2. **Client ID.** The page you land on shows it under *About*. It starts with `Iv`; it is not the numeric App ID. This is the value of `MAINT_APP_CLIENT_ID`.
 3. **Private key.** On the same page, under *Private keys*, press **Generate a private key**. The browser downloads a `.pem` file. Its whole content, including the `BEGIN` and `END` lines, is the value of `MAINT_APP_PRIVATE_KEY`.
 4. **Install the app.** In the left menu of the app, **Install App** → **Install** next to your account → choose the repos the agent may work on. The agent only sees PRs in repos the app is installed on.
-5. **Anthropic API key.** Create one at <https://console.anthropic.com/settings/keys>. It starts with `sk-ant-`. This is the value of `ANTHROPIC_API_KEY`. For other ways to reach the model, see [GitHub Action](#github-action).
+5. **Anthropic API key.** Create one at <https://console.anthropic.com/settings/keys>. It starts with `sk-ant-`. This is the value of `ANTHROPIC_API_KEY`. With a Claude Pro or Max subscription instead, run `claude setup-token` and store its output as the secret `CLAUDE_CODE_OAUTH_TOKEN`; the workflow then passes it with `claude-code-oauth-token:` instead of `anthropic-api-key:`. For other ways to reach the model, see [GitHub Action](#github-action).
 6. **Store the three values** in the repo that will run the agent, under Settings → Secrets and variables → Actions (the client ID on the tab *Variables*, the other two on the tab *Secrets*), or with the [GitHub CLI](https://cli.github.com) from a clone of that repo:
 
    ```bash
@@ -158,6 +158,7 @@ The action creates the token of the GitHub App, pulls the Docker image published
 | `app-client-id` | required | Client ID of the GitHub App |
 | `app-private-key` | required | Private key of the GitHub App |
 | `anthropic-api-key` | – | Anthropic API key. Empty: the model access comes from the environment, see below |
+| `claude-code-oauth-token` | – | Token of a Claude Pro or Max subscription from `claude setup-token`, instead of `anthropic-api-key`. Both set: the step stops. The run summary still shows a cost per PR, but the subscription is not billed by it; its usage limits apply instead |
 | `owner` | owner of the calling repo | User or organisation whose repos are searched. The app token is created for this owner, so the app has to be installed there |
 | `max-prs` | `5` | `MAX_PRS` |
 | `dry-run` | `false` | `true`: `DRY_RUN=1` |

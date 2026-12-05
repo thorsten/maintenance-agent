@@ -6,6 +6,7 @@
 #   MA_TOKEN              token of the GitHub App
 #   MA_OWNER              user or organisation whose repos are searched
 #   MA_ANTHROPIC_API_KEY  optional; the model access can come from the environment instead
+#   MA_CLAUDE_CODE_OAUTH_TOKEN  optional, token of a Claude subscription; not with the API key
 #   MA_MAX_PRS, MA_ONLY_PR
 #   MA_DRY_RUN, MA_LIST_ONLY, MA_ISOLATED    "true" or "false"; empty counts as "false"
 #   MA_IMAGE              optional, instead of the published image of this version
@@ -44,6 +45,9 @@ PASSED=(
 dry_run="$(flag dry-run "${MA_DRY_RUN:-}")"
 list_only="$(flag list-only "${MA_LIST_ONLY:-}")"
 isolated="$(flag isolated "${MA_ISOLATED:-}")"
+if [[ -n "${MA_ANTHROPIC_API_KEY:-}" && -n "${MA_CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+  die "set either 'anthropic-api-key' or 'claude-code-oauth-token', not both"
+fi
 
 # A setting that has an input is set with the input. From the environment it would lose against
 # the default of the input without a word, and DRY_RUN=1 would become a real run.
@@ -82,14 +86,17 @@ export ONLY_PR="${MA_ONLY_PR:-}"
 if [[ -n "${MA_ANTHROPIC_API_KEY:-}" ]]; then
   export ANTHROPIC_API_KEY="$MA_ANTHROPIC_API_KEY"
 fi
+if [[ -n "${MA_CLAUDE_CODE_OAUTH_TOKEN:-}" ]]; then
+  export CLAUDE_CODE_OAUTH_TOKEN="$MA_CLAUDE_CODE_OAUTH_TOKEN"
+fi
 # The runner names the API it belongs to, and GITHUB_GRAPHQL_URL comes from it as well. On
 # GitHub Enterprise Server the REST API has to follow, or the two would point to different hosts.
 if [[ -z "${GITHUB_API:-}" && -n "${GITHUB_API_URL:-}" ]]; then
   export GITHUB_API="$GITHUB_API_URL"
 fi
-# The secrets are in GITHUB_TOKEN and ANTHROPIC_API_KEY now. Under their input names bin/run.sh
-# would not know them as secrets.
-unset MA_TOKEN MA_ANTHROPIC_API_KEY
+# The secrets are in GITHUB_TOKEN, ANTHROPIC_API_KEY and CLAUDE_CODE_OAUTH_TOKEN now. Under their
+# input names bin/run.sh would not know them as secrets.
+unset MA_TOKEN MA_ANTHROPIC_API_KEY MA_CLAUDE_CODE_OAUTH_TOKEN
 
 # The container runs as another user, so the directory for the summary is world-writable.
 summary_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/maintenance-agent.XXXXXX")"

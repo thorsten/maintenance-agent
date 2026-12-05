@@ -16,6 +16,10 @@ inputs:
     description: Anthropic API key. Leave empty if the model access comes from the environment of the step
     required: false
     default: ''
+  claude-code-oauth-token:
+    description: Token of a Claude Pro or Max subscription from "claude setup-token", instead of an API key
+    required: false
+    default: ''
   owner:
     description: User or organisation whose repos are searched. Default is the owner of the calling repo
     required: false
@@ -65,6 +69,7 @@ runs:
         MA_TOKEN: ${{ steps.token.outputs.token }}
         MA_OWNER: ${{ inputs.owner || github.repository_owner }}
         MA_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        MA_CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
         MA_MAX_PRS: ${{ inputs.max-prs }}
         MA_DRY_RUN: ${{ inputs.dry-run }}
         MA_LIST_ONLY: ${{ inputs.list-only }}

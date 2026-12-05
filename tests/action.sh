@@ -121,6 +121,14 @@ in_container "GITHUB_API=https://other.example" || fail "GITHUB_API from the ste
 action ANTHROPIC_API_KEY=sk-env
 in_container "ANTHROPIC_API_KEY=sk-env" || fail "key from the environment lost"
 
+# The token of a Claude subscription instead of an API key.
+action MA_CLAUDE_CODE_OAUTH_TOKEN=oauth-test
+passed CLAUDE_CODE_OAUTH_TOKEN || fail "token input not passed"
+in_container "CLAUDE_CODE_OAUTH_TOKEN=oauth-test" || fail "token input changed on the way"
+if passed ANTHROPIC_API_KEY; then fail "ANTHROPIC_API_KEY passed with only the token input"; fi
+if grep -q 'oauth-test' "$OUT/docker.args"; then fail "token in the command line"; fi
+if grep -q '^MA_CLAUDE_CODE_OAUTH_TOKEN=' "$OUT/docker.env"; then fail "token input left in the environment"; fi
+
 # pass-env as people type it: spaces, an empty entry, a trailing comma, a name that is not set.
 action MA_PASS_ENV='AWS_REGION, CLAUDE_CODE_USE_BEDROCK,,NOT_SET,' AWS_REGION=eu-central-1 \
   CLAUDE_CODE_USE_BEDROCK=1 SECRET_THING=x
@@ -160,6 +168,9 @@ refuse "list-only: 1" MA_LIST_ONLY=1
 refuse "isolated: True" MA_ISOLATED=True
 refuse "empty token" MA_TOKEN=
 refuse "empty owner" MA_OWNER=
+# Two ways to reach the model in the inputs: unclear which one is used and paid.
+refuse "API key and subscription token" MA_ANTHROPIC_API_KEY=sk-test MA_CLAUDE_CODE_OAUTH_TOKEN=oauth-test
+grep -q "anthropic-api-key" "$T/refusal.log" || fail "refusal does not name the inputs"
 refuse "pass-env with a value" MA_PASS_ENV='AWS_REGION=eu'
 refuse "pass-env with shell syntax" MA_PASS_ENV='A;B'
 refuse "pass-env with a space in a name" MA_PASS_ENV='AWS REGION' AWSREGION=x
@@ -189,6 +200,9 @@ done
 grep -q "isolated summary" "$T/step-summary.md" || fail "isolated: summary not in the job summary"
 # The token under its input name would be a platform token that bin/run.sh does not know as one.
 if grep -q '^MA_TOKEN=\|^MA_ANTHROPIC_API_KEY=' "$OUT/run.env"; then fail "isolated: input secrets left in the environment"; fi
+action MA_ISOLATED=true MA_CLAUDE_CODE_OAUTH_TOKEN=oauth-test
+grep -qxF -- "CLAUDE_CODE_OAUTH_TOKEN=oauth-test" "$OUT/run.env" || fail "isolated: token input lost"
+if grep -q '^MA_CLAUDE_CODE_OAUTH_TOKEN=' "$OUT/run.env"; then fail "isolated: token input left in the environment"; fi
 action MA_ISOLATED=true MA_IMAGE=registry.example/own:7
 grep -qxF -- "AGENT_IMAGE=registry.example/own:7" "$OUT/run.env" || fail "isolated: image input ignored"
 
