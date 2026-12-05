@@ -30,7 +30,7 @@ The site test (`tests/site.sh`) checks `site/` statically: the rules of the cont
 
 - `bin/run.sh` is platform-neutral and knows no API. Everything platform-specific lives in `adapters/<platform>.sh`.
 - `lib/common.sh` contains the shared helpers (`log`, `die`, `require_env`, `require_cmd`, `load_env_file`, `git_auth`, `basic_auth`, `urlencode`, `log_excerpt`, `branch_prefixes_json`, `more_pages`).
-- The pipelines (`.github/workflows/`, `.gitlab-ci.yml`, `azure/`) only build the image and call `bin/run.sh` or Renovate. Logic does not belong there.
+- The pipelines (`.github/workflows/`, `.gitlab-ci.yml`, `azure/`) only build the image and call `bin/run.sh` or Renovate. Logic does not belong there. `gitlab/maintenance-agent.yml` and `azure/maintenance-agent.yml` are templates for other projects: they run the published image, and their variable names (`MAINT_TASK`, `MAINT_MODE`, `MAINT_GITLAB_TOKEN`, `MAINT_GROUP`, `MAINT_AZURE_PAT`) are public interface.
 - `action.yml` is the GitHub Action other repos use (`uses: thorsten/maintenance-agent@v…`); `.github/workflows/agent.yml` uses it too, as `./`. It holds no logic: that is in `scripts/action.sh`. Its inputs and the list of variables the script passes into the container (`PASSED`) are public interface. Renaming or removing one is a breaking change.
 
 - `site/` is the project website (GitHub Pages, deployed by `.github/workflows/pages.yml`). Plain HTML, CSS and JavaScript without a build step, no inline styles or scripts and no external resources: the content security policy in the pages forbids them. If a change alters what the site describes (options, flow, guarantees), update the site too.
@@ -74,7 +74,7 @@ git config core.hooksPath .githooks
 
 Check that `git config core.hooksPath` returns `.githooks` before you commit, and never bypass the hook with `--no-verify`. The CI checks the messages of every pull request and push again (`commits` job in `.github/workflows/ci.yml`).
 
-The changelog is generated from these messages (`scripts/release.sh`), so type and subject matter: `feat` and `fix` end up in `CHANGELOG.md`, written for someone who runs the agent. Mark a breaking change with `!` after the type or a `BREAKING CHANGE:` footer; the README section "Releases" lists what counts as breaking. Do not edit `VERSION`, the released sections of `CHANGELOG.md`, the release line of the website (`id="release"` in `site/index.html`), the version in the workflow examples (`maintenance-agent@v…`) and the setup command (`setup-github.sh?ref=v…`) in README and website, or `RELEASE=` in `scripts/setup-github.sh` by hand: `scripts/release.sh` writes them.
+The changelog is generated from these messages (`scripts/release.sh`), so type and subject matter: `feat` and `fix` end up in `CHANGELOG.md`, written for someone who runs the agent. Mark a breaking change with `!` after the type or a `BREAKING CHANGE:` footer; the README section "Releases" lists what counts as breaking. Do not edit `VERSION`, the released sections of `CHANGELOG.md`, the release line of the website (`id="release"` in `site/index.html`), the version in the workflow examples (`maintenance-agent@v…`), the setup command (`setup-github.sh?ref=v…`) and the GitLab include (`…/maintenance-agent/v…/gitlab/`) in README and website, `RELEASE=` in `scripts/setup-github.sh`, or the image version in `gitlab/maintenance-agent.yml` and `azure/maintenance-agent.yml` by hand: `scripts/release.sh` writes them.
 
 ## Security invariants
 

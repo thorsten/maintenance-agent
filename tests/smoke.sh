@@ -244,6 +244,29 @@ grep -q "mock#2" "$T/flags-dry.md" || fail "--pr=: PR 2 not processed"
 [[ -z "$(ls -A "$T/out-flags")" ]] || fail "--dry-run: comment or label written"
 no_push || fail "--dry-run: push happened"
 
+# MAINT_MODE: one switch for scheduled pipelines. It only adds restrictions.
+mkdir -p "$T/out-mode"
+before="$(calls)"
+MOCK_OUT="$T/out-mode" MAINT_MODE=list SUMMARY_FILE="$T/mode-list.md" run --pr "mock#2"
+[[ "$(calls)" == "$before" ]] || fail "MAINT_MODE=list: agent was started"
+grep -q "list only" "$T/mode-list.md" || fail "MAINT_MODE=list: summary title"
+MOCK_OUT="$T/out-mode" MAINT_MODE=dry-run SUMMARY_FILE="$T/mode-dry.md" run --pr "mock#2"
+[[ "$(calls)" == "$((before + 1))" ]] || fail "MAINT_MODE=dry-run: agent not started once"
+grep -q "(dry run)" "$T/mode-dry.md" || fail "MAINT_MODE=dry-run: summary title"
+[[ -z "$(ls -A "$T/out-mode")" ]] || fail "MAINT_MODE=dry-run: comment or label written"
+no_push || fail "MAINT_MODE=dry-run: push happened"
+MOCK_OUT="$T/out-mode" MAINT_MODE=live DRY_RUN=1 SUMMARY_FILE="$T/mode-live.md" run --pr "mock#2"
+grep -q "(dry run)" "$T/mode-live.md" || fail "MAINT_MODE=live lifted DRY_RUN"
+MOCK_OUT="$T/out-mode" MAINT_MODE=live SUMMARY_FILE="$T/mode-live-list.md" run --list --pr "mock#2"
+grep -q "list only" "$T/mode-live-list.md" || fail "MAINT_MODE=live lifted --list"
+[[ -z "$(ls -A "$T/out-mode")" ]] || fail "MAINT_MODE: written outside"
+before="$(calls)"
+if MOCK_OUT="$T/out-mode" MAINT_MODE=Live run --pr "mock#2" 2>"$T/mode-bad.log"; then
+  fail "MAINT_MODE: unknown value accepted"
+fi
+grep -q "MAINT_MODE must be list, dry-run or live" "$T/mode-bad.log" || fail "MAINT_MODE: refusal not explained"
+[[ "$(calls)" == "$before" ]] || fail "MAINT_MODE: unknown value started the agent"
+
 # --- Env file ----------------------------------------------------------------
 cat >"$T/env" <<'ENV'
 # comment

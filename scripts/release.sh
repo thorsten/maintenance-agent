@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Cuts a release: runs the checks, sets VERSION, writes the section in CHANGELOG.md from the
 # commit messages since the last tag, puts version and date on the website (site/index.html),
-# raises the version in the workflow examples and the setup command of README and website and in
-# scripts/setup-github.sh, commits and tags. It does not push.
+# raises the version in the workflow examples and the setup command of README and website, in
+# scripts/setup-github.sh and in the pipeline templates for GitLab and Azure DevOps, commits and
+# tags. It does not push.
 #
 # Usage: scripts/release.sh [--dry-run] <version>     e.g. scripts/release.sh 0.2.0
 #   --dry-run   print the changelog section and change nothing
@@ -17,7 +18,7 @@ version=""
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry_run=1 ;;
-    -h|--help) sed -n '2,8s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,9s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) die "unknown option '$arg'" ;;
     *) [[ -z "$version" ]] || die "more than one version given"; version="$arg" ;;
   esac
@@ -129,11 +130,20 @@ awk -v pattern="$SITE_RELEASE" \
   { print }' "$SITE" >"$tmp"
 cat "$tmp" >"$SITE"
 
-# The workflow examples in README and website name the action with a release tag. A commit SHA
-# in an example is left alone.
-for file in README.md "$SITE"; do
+# The workflow examples in README and website name the action with a release tag, the include
+# of the GitLab template names the tag in its address. A commit SHA in an example is left alone.
+TEMPLATES=(gitlab/maintenance-agent.yml azure/maintenance-agent.yml)
+for file in README.md "$SITE" "${TEMPLATES[@]}"; do
   sed -E -e "s/(maintenance-agent@v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" \
-    -e "s/(setup-github\.sh\?ref=v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" "$file" >"$tmp"
+    -e "s/(setup-github\.sh\?ref=v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" \
+    -e "s#(raw\.githubusercontent\.com/thorsten/maintenance-agent/v)[0-9]+\.[0-9]+\.[0-9]+/#\1$version/#g" \
+    "$file" >"$tmp"
+  cat "$tmp" >"$file"
+done
+
+# The pipeline templates run the published image of their own release.
+for file in "${TEMPLATES[@]}"; do
+  sed -E "s#(ghcr\.io/thorsten/maintenance-agent:)[0-9]+\.[0-9]+\.[0-9]+#\1$version#g" "$file" >"$tmp"
   cat "$tmp" >"$file"
 done
 
@@ -143,7 +153,7 @@ SETUP=scripts/setup-github.sh
 sed -E "s/^RELEASE=v[0-9]+\.[0-9]+\.[0-9]+$/RELEASE=v$version/" "$SETUP" >"$tmp"
 cat "$tmp" >"$SETUP"
 
-git add VERSION CHANGELOG.md README.md "$SITE" "$SETUP"
+git add VERSION CHANGELOG.md README.md "$SITE" "$SETUP" "${TEMPLATES[@]}"
 git commit --quiet -m "chore(release): $version"
 git tag -a "v$version" -m "v$version"
 

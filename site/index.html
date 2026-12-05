@@ -199,7 +199,14 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
         <button type="button" class="copy" data-copy="image-dry-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">With a clone of the repository the same options go to <code>bin/run.sh</code>, which needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. For the pipelines on GitLab and Azure DevOps, the <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and schedules.</p>
+      <p class="text">With a clone of the repository the same options go to <code>bin/run.sh</code>, which needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. For a nightly run on GitLab, include the template in the <code>.gitlab-ci.yml</code> of any project; on Azure DevOps, copy <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/maintenance-agent.yml"><code>azure/maintenance-agent.yml</code></a> into any repository. Both run the published image and only list until the variable <code>MAINT_MODE</code> says <code>dry-run</code> or <code>live</code>:</p>
+      <div class="command">
+        <pre><code id="gitlab-include">include:
+  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.9.0/gitlab/maintenance-agent.yml'</code></pre>
+        <button type="button" class="copy" data-copy="gitlab-include" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">The <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and schedules.</p>
 
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process. By default agent and pipeline still share one container; with one setting the agent runs in a container of its own that gets the pull request's working copy and the model access, nothing else. A review of every pull request stays mandatory.</p>

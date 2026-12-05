@@ -31,7 +31,7 @@ Options (each one overrides the environment variable in brackets):
 
 Precedence: option, then environment, then env file, then default.
 
-Further variables: BRANCH_PREFIX, MAX_TURNS, NEEDS_HUMAN_LABEL, REPORT_LANGUAGE,
+Further variables: MAINT_MODE, BRANCH_PREFIX, MAX_TURNS, NEEDS_HUMAN_LABEL, REPORT_LANGUAGE,
 ALLOWED_TOOLS, SUMMARY_FILE, AGENT_NAME, AGENT_EMAIL, AGENT_IMAGE, AGENT_NETWORK,
 AGENT_ENV. See the README for all of them and the header of adapters/<platform>.sh
 for the platform variables.
@@ -110,6 +110,15 @@ PROMPT_FILE="${PROMPT_FILE:-$ROOT/prompts/maintain.md}"
 DRY_RUN="${DRY_RUN:-0}"
 # 1: only list what would be done. No clone, no agent run, nothing written outside.
 LIST_ONLY="${LIST_ONLY:-0}"
+# One switch for scheduled pipelines: "list", "dry-run" or "live". It only adds LIST_ONLY or
+# DRY_RUN, it never lifts them. Empty: as LIST_ONLY and DRY_RUN say.
+MAINT_MODE="${MAINT_MODE:-}"
+case "$MAINT_MODE" in
+  ''|live) ;;
+  list) LIST_ONLY=1 ;;
+  dry-run) DRY_RUN=1 ;;
+  *) die "MAINT_MODE must be list, dry-run or live (is: '${MAINT_MODE}')" ;;
+esac
 # Restrict the run to one PR, given by its id (e.g. "owner/repo#123") or its URL.
 ONLY_PR="${ONLY_PR:-}"
 # Optional file the Markdown summary of the run is appended to.

@@ -101,6 +101,17 @@ for file in README.md site/index.html; do
 done
 g show --stat --format= HEAD | grep -q "scripts/setup-github.sh" || fail "setup script not in the release commit"
 
+# The pipeline templates run the image of the new release, and the include names its tag.
+for file in gitlab/maintenance-agent.yml azure/maintenance-agent.yml; do
+  images="$(grep -o 'ghcr.io/thorsten/maintenance-agent:[0-9][0-9.]*' "$R/$file" | sort -u)"
+  [[ "$images" == "ghcr.io/thorsten/maintenance-agent:0.1.0" ]] || fail "$file: image not raised: $images"
+  g show --stat --format= HEAD | grep -q "$file" || fail "$file not in the release commit"
+done
+for file in README.md site/index.html gitlab/maintenance-agent.yml; do
+  includes="$(grep -o 'thorsten/maintenance-agent/v[0-9][0-9.]*/gitlab/' "$R/$file" | sort -u)"
+  [[ "$includes" == "thorsten/maintenance-agent/v0.1.0/gitlab/" ]] || fail "$file: include not raised: $includes"
+done
+
 section() { # heading: prints the entries below it
   awk -v h="### $1" '$0 == h { on = 1; next } /^##/ { on = 0 } on' "$R/CHANGELOG.md"
 }
@@ -122,6 +133,8 @@ release 0.1.1 2>/dev/null
 grep -q 'id="release">Version 0.1.1, released on ' "$R/site/index.html" || fail "website: second release not shown"
 grep -q 'maintenance-agent@v0.1.0' "$R/README.md" "$R/site/index.html" && fail "examples: second release not raised"
 grep -qx 'RELEASE=v0.1.1' "$R/scripts/setup-github.sh" || fail "setup script: second release not raised"
+grep -q 'maintenance-agent:0.1.0\|maintenance-agent/v0.1.0/' "$R/gitlab/maintenance-agent.yml" \
+  "$R/azure/maintenance-agent.yml" "$R/README.md" && fail "templates: second release not raised"
 [[ "$(grep -c '^## ' "$R/CHANGELOG.md")" == "2" ]] || fail "changelog: section count"
 [[ "$(grep -c "first version" "$R/CHANGELOG.md")" == "1" ]] || fail "changelog: old commits listed again"
 [[ "$(grep -c "chore(release)" "$R/CHANGELOG.md")" == "0" ]] || fail "changelog: release commit listed"

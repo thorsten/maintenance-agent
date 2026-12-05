@@ -29,6 +29,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `renovate/config.js` | Shared Renovate rules |
 | `Dockerfile` | Core image with CLI and toolchains |
 | `.github/workflows/`, `.gitlab-ci.yml`, `azure/` | Scheduled pipelines per platform |
+| `gitlab/maintenance-agent.yml`, `azure/maintenance-agent.yml` | Pipelines for GitLab and Azure DevOps that run the published image, without a copy of this repo |
 | `tests/smoke.sh` | Local run without a platform and without a real agent |
 | `tests/adapters.sh`, `tests/fixtures/` | Checks the adapters against sample API responses |
 | `tests/action.sh` | Checks the run behind the action with a stub of Docker |
@@ -95,12 +96,29 @@ The [GitHub Action](#github-action) needs three values in the repo that runs it:
 A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.js`; its workflows then use the same variable and secrets.
 
 **GitLab**
-- Group access token (role Developer, scopes `api`, `write_repository`) as the masked variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` and optionally `MAINT_GROUP`.
-- Two pipeline schedules with `TASK=renovate` and `TASK=agent`.
+
+Without a copy of this repo: include the template in the `.gitlab-ci.yml` of any project. It runs the published image of its release.
+
+```yaml
+include:
+  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.9.0/gitlab/maintenance-agent.yml'
+```
+
+- Group access token (role Developer, scopes `api`, `write_repository`) as the masked CI/CD variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) and optionally `MAINT_GROUP`.
+- A pipeline schedule with the variable `MAINT_TASK=agent`. A pipeline started by hand with that variable runs the job as well.
+- `MAINT_MODE`: unset, the job only lists the merge requests it would process. Set it as a CI/CD variable to `dry-run` (the agent works, writes nothing), then to `live`.
+- Further [settings](#configuration) are CI/CD variables of the same name. The job is in the stage `test`; if your `stages:` lack it, add it.
+
+With a copy of this repo, `.gitlab-ci.yml` builds the image from the checkout and runs Renovate as well: two pipeline schedules with `TASK=renovate` and `TASK=agent`.
 
 **Azure DevOps**
-- Service account with a PAT (Code: Read & Write, Pull Request Threads: Read & Write, Build: Read) as the secret variable `MAINT_AZURE_PAT`, plus `ANTHROPIC_API_KEY`.
-- Create one pipeline each from `azure/renovate.yml` and `azure/agent.yml`.
+
+Without a copy of this repo: copy [`azure/maintenance-agent.yml`](azure/maintenance-agent.yml) into any repo and create a pipeline from it. It runs the published image; raise the version in your copy when you update.
+
+- Service account with a PAT (Code: Read & Write, Pull Request Threads: Read & Write, Build: Read) as the secret pipeline variable `MAINT_AZURE_PAT`, plus `ANTHROPIC_API_KEY`.
+- `MAINT_MODE` as a pipeline variable that is not secret: unset lists only, `dry-run` lets the agent work without writing anything, `live` does it all. `AZURE_DEVOPS_PROJECT`, `MAX_PRS`, `REPORT_LANGUAGE` and `ONLY_PR` are passed the same way.
+
+With a copy of this repo: create one pipeline each from `azure/renovate.yml` and `azure/agent.yml`; they build the image from the checkout.
 
 Everywhere: the account gets no merge permission on protected branches, and branch protection enforces a review.
 
@@ -119,6 +137,7 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `ALLOWED_TOOLS` | `Read,Edit,Write,Glob,Grep,Bash,WebFetch` | The agent's tools |
 | `DRY_RUN` | `0` | `1`: do not push, comment or label |
 | `LIST_ONLY` | `0` | `1`: only list what would be processed. No clone, no agent run, no cost |
+| `MAINT_MODE` | – | One switch for scheduled pipelines: `list` (as `LIST_ONLY=1`), `dry-run` (as `DRY_RUN=1`) or `live`. It only adds to `LIST_ONLY` and `DRY_RUN`, it never lifts them; any other value stops the run. The templates for GitLab and Azure DevOps set `list` when it is unset |
 | `ONLY_PR` | – | Process only this PR, given by its id (`owner/repo#123`, GitLab and Azure: `group/project!123`) or its URL |
 | `DOCTOR` | `0` | `1`: only check programs, variables and platform access, see [Command line](#command-line) |
 | `ENV_FILE` | `.env` next to `bin/` | File with `KEY=VALUE` lines that is loaded at start. Empty: load none |
@@ -203,7 +222,7 @@ The action creates the token of the GitHub App, pulls the Docker image published
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
-The container does not get the environment of the job. It gets these variables, each only if it is set: `BRANCH_PREFIX`, `MAX_TURNS`, `CI_LOG_LINES`, `NEEDS_HUMAN_LABEL`, `AGENT_LABEL`, `REPORT_LANGUAGE`, `ALLOWED_TOOLS`, `AGENT_NAME`, `AGENT_EMAIL`, `GITHUB_SEARCH_SCOPE`, `GITHUB_API`, `GITHUB_GRAPHQL_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`, plus what the inputs set. A variable that is set to nothing is passed as empty, which for `AGENT_LABEL` means "no label". For anything else, such as the variables Claude Code needs for Bedrock, Vertex or Foundry, name the variables in `pass-env`.
+The container does not get the environment of the job. It gets these variables, each only if it is set: `BRANCH_PREFIX`, `MAX_TURNS`, `CI_LOG_LINES`, `NEEDS_HUMAN_LABEL`, `AGENT_LABEL`, `REPORT_LANGUAGE`, `ALLOWED_TOOLS`, `AGENT_NAME`, `AGENT_EMAIL`, `GITHUB_SEARCH_SCOPE`, `GITHUB_API`, `GITHUB_GRAPHQL_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` and `MAINT_MODE`, plus what the inputs set. A variable that is set to nothing is passed as empty, which for `AGENT_LABEL` means "no label". For anything else, such as the variables Claude Code needs for Bedrock, Vertex or Foundry, name the variables in `pass-env`.
 
 On GitHub Enterprise Server the runner sets `GITHUB_GRAPHQL_URL` to the server's API, and the action sets `GITHUB_API` to match unless you set it yourself. That path has not run against an Enterprise Server.
 

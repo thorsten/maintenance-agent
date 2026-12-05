@@ -1,0 +1,33 @@
+# Maintenance agent for GitLab, without a copy of this repo. Include it in the .gitlab-ci.yml of
+# any project:
+#
+#   include:
+#     - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.9.0/gitlab/maintenance-agent.yml'
+#
+# CI/CD variables of that project (masked): MAINT_GITLAB_TOKEN, ANTHROPIC_API_KEY or
+# CLAUDE_CODE_OAUTH_TOKEN, optionally MAINT_GROUP. Then a pipeline schedule with the variable
+# MAINT_TASK=agent; a pipeline started by hand with that variable runs as well.
+#
+# MAINT_MODE (CI/CD variable): unset lists the merge requests it would process and starts no
+# agent, "dry-run" lets the agent work without pushing, commenting or labelling, "live" does all
+# of it. Further settings (MAX_PRS, REPORT_LANGUAGE, ...) are CI/CD variables of the same name.
+#
+# The job runs the published image of this release; scripts/release.sh raises its version.
+
+maintenance-agent:
+  stage: test
+  image:
+    name: ghcr.io/thorsten/maintenance-agent:0.9.0
+    entrypoint: ['']
+  rules:
+    - if: $MAINT_TASK == "agent" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")
+  timeout: 2h
+  variables:
+    # The job works on the merge requests it lists, not on the checkout of this project.
+    GIT_STRATEGY: none
+    PLATFORM: gitlab
+    GITLAB_URL: $CI_SERVER_URL
+    GITLAB_TOKEN: $MAINT_GITLAB_TOKEN
+    GITLAB_GROUP: $MAINT_GROUP
+  script:
+    - MAINT_MODE="${MAINT_MODE:-list}" /opt/maintenance-agent/bin/run.sh
