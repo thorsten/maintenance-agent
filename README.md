@@ -144,7 +144,7 @@ jobs:
     # The app token is valid for one hour; the run has to finish before that.
     timeout-minutes: 55
     steps:
-      - uses: thorsten/maintenance-agent@v0.6.1
+      - uses: thorsten/maintenance-agent@v0.7.0
         with:
           app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
@@ -173,7 +173,7 @@ The action creates the token of the GitHub App, pulls the Docker image published
 **Further settings.** Every other [setting](#configuration) is an environment variable on the step:
 
 ```yaml
-      - uses: thorsten/maintenance-agent@v0.6.1
+      - uses: thorsten/maintenance-agent@v0.7.0
         env:
           REPORT_LANGUAGE: German
           MAX_TURNS: '60'
