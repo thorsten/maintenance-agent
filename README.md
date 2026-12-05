@@ -23,6 +23,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 |---|---|
 | `bin/run.sh` | Orchestrator, platform-neutral |
 | `action.yml`, `scripts/action.sh` | GitHub Action for other repos and the run behind it |
+| `scripts/setup-github.sh`, `tests/setup.sh` | Sets up the GitHub Action in a repo: app, values, workflow file; and its test with stubs |
 | `prompts/maintain.md` | Generic task for the agent |
 | `adapters/{github,gitlab,azure}.sh` | List PRs, comment, label, Git auth |
 | `renovate/config.js` | Shared Renovate rules |
@@ -49,6 +50,16 @@ docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --doctor
 Every [option](#command-line) works the same way, e.g. `--list` instead of `--doctor`. The tags are listed under [Releases](#releases). The pipelines below do not use the published image: they build it from their checkout, so a run always matches the checked-out state.
 
 **GitHub**
+
+**Quickest way: the setup script.** In a clone of the repo that will run the agent, with the [GitHub CLI](https://cli.github.com) logged in:
+
+```bash
+gh api -H 'Accept: application/vnd.github.raw' \
+  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.7.0' > setup-github.sh
+bash setup-github.sh            # --org NAME for an organisation, --name for another app name
+```
+
+It asks for the model access (Anthropic API key or the token of a Claude subscription), opens GitHub's page for a new app with everything filled in, stores client ID, private key and the model access in the repo, writes `.github/workflows/maintenance-agent.yml` (first run with `list-only: true`) and opens the page that installs the app. It commits and pushes nothing. Read it before you run it; `nc` is optional. The steps below do the same by hand.
 
 The [GitHub Action](#github-action) needs three values in the repo that runs it: a variable `MAINT_APP_CLIENT_ID` and the secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`. The first two come from a GitHub App of your own, the third from Anthropic.
 

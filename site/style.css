@@ -187,6 +187,10 @@ figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.4rem; }
 
 .text { max-width: 46rem; }
 
+.manual { max-width: 46rem; margin: 1.5rem 0; }
+.manual summary { cursor: pointer; font-weight: 600; }
+.manual[open] summary { margin-bottom: 0.75rem; }
+
 /* Flow graphic of "How it works": boxes left to right, the third column forks in two. The arrows
    sit in the gaps between the columns; on narrow screens the boxes stack and the arrows point down. */
 .flow {
