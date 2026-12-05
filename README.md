@@ -55,7 +55,7 @@ Every [option](#command-line) works the same way, e.g. `--list` instead of `--do
 
 ```bash
 gh api -H 'Accept: application/vnd.github.raw' \
-  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.8.0' > setup-github.sh
+  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.9.0' > setup-github.sh
 bash setup-github.sh            # --org NAME for an organisation, --name for another app name
 ```
 
@@ -164,7 +164,7 @@ jobs:
     # The app token is valid for one hour; the run has to finish before that.
     timeout-minutes: 55
     steps:
-      - uses: thorsten/maintenance-agent@v0.8.0
+      - uses: thorsten/maintenance-agent@v0.9.0
         with:
           app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
@@ -193,7 +193,7 @@ The action creates the token of the GitHub App, pulls the Docker image published
 **Further settings.** Every other [setting](#configuration) is an environment variable on the step:
 
 ```yaml
-      - uses: thorsten/maintenance-agent@v0.8.0
+      - uses: thorsten/maintenance-agent@v0.9.0
         env:
           REPORT_LANGUAGE: German
           MAX_TURNS: '60'

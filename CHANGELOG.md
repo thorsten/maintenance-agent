@@ -5,6 +5,13 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.9.0 (2026-12-05)
+
+### Features
+
+- **setup:** start the first run on request and take the mode from a variable (29fc566)
+- **site:** bring in the colours of the icon (b69f81c)
+
 ## 0.8.0 (2026-12-05)
 
 ### Features
