@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Cuts a release: runs the checks, sets VERSION, writes the section in CHANGELOG.md from the
 # commit messages since the last tag, puts version and date on the website (site/index.html),
-# commits and tags. It does not push.
+# raises the version in the workflow examples of README and website, commits and tags. It does
+# not push.
 #
 # Usage: scripts/release.sh [--dry-run] <version>     e.g. scripts/release.sh 0.2.0
 #   --dry-run   print the changelog section and change nothing
@@ -16,7 +17,7 @@ version=""
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry_run=1 ;;
-    -h|--help) sed -n '2,7s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,8s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     -*) die "unknown option '$arg'" ;;
     *) [[ -z "$version" ]] || die "more than one version given"; version="$arg" ;;
   esac
@@ -128,7 +129,14 @@ awk -v pattern="$SITE_RELEASE" \
   { print }' "$SITE" >"$tmp"
 cat "$tmp" >"$SITE"
 
-git add VERSION CHANGELOG.md "$SITE"
+# The workflow examples in README and website name the action with a release tag. A commit SHA
+# in an example is left alone.
+for file in README.md "$SITE"; do
+  sed -E "s/(maintenance-agent@v)[0-9]+\.[0-9]+\.[0-9]+/\1$version/g" "$file" >"$tmp"
+  cat "$tmp" >"$file"
+done
+
+git add VERSION CHANGELOG.md README.md "$SITE"
 git commit --quiet -m "chore(release): $version"
 git tag -a "v$version" -m "v$version"
 

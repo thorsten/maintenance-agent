@@ -67,6 +67,8 @@ problems() {
   # The start page names the current release.
   grep -q "id=\"release\">Version $version, released on " "$dir/index.html" \
     || echo "index.html: the release line does not name version $version"
+  grep -o 'maintenance-agent@v[0-9][0-9.]*' "$dir/index.html" | grep -v "@v$version\$" \
+    | sed "s|^|index.html: workflow example with another version: |" || true
 
   # The flow graphic: four steps in order, the third one forks into a push and needs-human.
   local flow
@@ -113,6 +115,7 @@ broken "missing file" "link to a missing file" 's|href="legal.html"|href="legal2
 broken "missing anchor" "link to a missing anchor: #setup" 's|<h2 id="setup">|<h2 id="set-up">|'
 broken "missing anchor on another page" "missing anchor: legal.html#privacy" 's|id="privacy"|id="data"|' legal.html
 broken "wrong release" "does not name version" "s|>Version $version,|>Version 0.0.0,|"
+broken "old example version" "workflow example with another version" "s|maintenance-agent@v$version|maintenance-agent@v0.0.1|"
 broken "no flow" "no flow graphic" 's|<ol class="flow"|<ol class="steps"|'
 broken "flow without fork" "flow has no fork" 's|class="flow-fork"|class="flow-split"|'
 broken "flow without needs-human exit" "no needs-human exit" 's|flow-step flow-stuck|flow-step flow-other|'

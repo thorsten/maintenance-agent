@@ -84,6 +84,14 @@ site_line="$(grep 'id="release"' "$R/site/index.html")"
   || fail "website: date in words or rest of the line: $site_line"
 g show --stat --format= HEAD | grep -q "site/index.html" || fail "website not part of the release commit"
 
+# The workflow examples in README and website use the new version, all of them.
+for file in README.md site/index.html; do
+  uses="$(grep -o 'maintenance-agent@v[0-9][0-9.]*' "$R/$file" | sort -u)"
+  [[ -n "$uses" ]] || fail "$file: no workflow example with a version in the copy"
+  [[ "$uses" == "maintenance-agent@v0.1.0" ]] || fail "$file: example versions not raised: $uses"
+done
+g show --stat --format= HEAD | grep -q "README.md" || fail "README not part of the release commit"
+
 section() { # heading: prints the entries below it
   awk -v h="### $1" '$0 == h { on = 1; next } /^##/ { on = 0 } on' "$R/CHANGELOG.md"
 }
@@ -103,6 +111,7 @@ commit -m "chore: nothing to see"
 release 0.1.1 2>/dev/null
 [[ "$(grep -n '^## ' "$R/CHANGELOG.md" | head -n 1)" == *"## 0.1.1 ("* ]] || fail "newest section not on top"
 grep -q 'id="release">Version 0.1.1, released on ' "$R/site/index.html" || fail "website: second release not shown"
+grep -q 'maintenance-agent@v0.1.0' "$R/README.md" "$R/site/index.html" && fail "examples: second release not raised"
 [[ "$(grep -c '^## ' "$R/CHANGELOG.md")" == "2" ]] || fail "changelog: section count"
 [[ "$(grep -c "first version" "$R/CHANGELOG.md")" == "1" ]] || fail "changelog: old commits listed again"
 [[ "$(grep -c "chore(release)" "$R/CHANGELOG.md")" == "0" ]] || fail "changelog: release commit listed"
