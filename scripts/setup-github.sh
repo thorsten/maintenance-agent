@@ -2,7 +2,8 @@
 # Sets up the Maintenance Agent GitHub Action for the repo in the current directory: creates a
 # GitHub App from a manifest, stores its client ID and private key and the model access as a
 # variable and secrets of the repo, writes the workflow file and opens the page that installs
-# the app. It commits and pushes nothing.
+# the app. Only if you answer yes at the end, it commits and pushes the workflow file and starts a
+# first run that only lists.
 #
 # Usage: bash setup-github.sh [--org NAME] [--name APP-NAME] [--yes]
 #   --org NAME       create the app under this organisation instead of your personal account
@@ -31,7 +32,7 @@ while [[ $# -gt 0 ]]; do
     --org) [[ $# -ge 2 ]] || die "--org needs a name"; org="$2"; shift 2 ;;
     --name) [[ $# -ge 2 ]] || die "--name needs a name"; name="$2"; shift 2 ;;
     --yes) yes=1; shift ;;
-    -h|--help) sed -n '2,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,13s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) die "unknown argument '$1'" ;;
   esac
 done
@@ -261,6 +262,7 @@ say "Stored in $repo:$stored"
 
 # --- Workflow file ------------------------------------------------------------------
 workflow="$top/.github/workflows/maintenance-agent.yml"
+wrote=0
 if [[ -e "$workflow" ]]; then
   say "Left $workflow as it is: check that it passes $model_input."
 else
@@ -292,10 +294,15 @@ jobs:
           app-client-id: \${{ vars.MAINT_APP_CLIENT_ID }}
           app-private-key: \${{ secrets.MAINT_APP_PRIVATE_KEY }}
           $model_input: \${{ secrets.$model_secret }}
-          # First check: lists the pull requests it would process, starts no agent, costs
-          # nothing. Remove this line once the list looks right.
-          list-only: true
+          # The repository variable MAINT_MODE decides what a run does:
+          #   unset, or any other value: list the pull requests it would process, start no agent
+          #   dry-run: let the agent work, but push, comment and label nothing
+          #   live:    push, comment and label
+          # Change it with: gh variable set MAINT_MODE --body live
+          list-only: \${{ vars.MAINT_MODE != 'dry-run' && vars.MAINT_MODE != 'live' }}
+          dry-run: \${{ vars.MAINT_MODE == 'dry-run' }}
 EOF
+  wrote=1
   say "Wrote $workflow."
 fi
 
@@ -303,8 +310,67 @@ fi
 say ""
 say "Last step in the browser: install the app and choose the repos the agent may work on."
 open_url "https://github.com/apps/$slug/installations/new"
+
+# --- First run, only when asked ------------------------------------------------------
+# Commits nothing but the workflow file, pushes it to the default branch (schedule and manual
+# runs only see workflows there) and starts a run that only lists.
+wf_rel=".github/workflows/maintenance-agent.yml"
+first_run() {
+  local i id="" url="" found=""
+  git -C "$top" add -- "$wf_rel" \
+    && git -C "$top" commit -q -m "ci: add the maintenance agent" -- "$wf_rel" \
+    || { say "Committing $wf_rel failed: commit and push it yourself."; return 1; }
+  git -C "$top" push -q \
+    || { say "Pushing failed: the commit is there, push it yourself."; return 1; }
+  # GitHub needs a moment before it knows a workflow that was just pushed.
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if gh workflow run maintenance-agent.yml --repo "$repo" >/dev/null 2>&1; then found=1; break; fi
+    sleep 3
+  done
+  [[ -n "$found" ]] || { say "GitHub did not start the workflow: start it on the Actions tab."; return 1; }
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    found="$(gh run list --repo "$repo" --workflow maintenance-agent.yml --event workflow_dispatch \
+      --limit 1 --json databaseId,url --jq '.[] | "\(.databaseId) \(.url)"' 2>/dev/null)" || found=""
+    if [[ -n "$found" ]]; then break; fi
+    sleep 3
+  done
+  [[ -n "$found" ]] || { say "The run started, but was not found: see the Actions tab."; return 1; }
+  id="${found%% *}"
+  url="${found#* }"
+  say "First run: $url"
+  if gh run watch "$id" --repo "$repo" --exit-status >&2; then
+    say "The list is in the summary of the run."
+  else
+    say "The first run failed. Is the app installed on $repo? See the log of the run."
+  fi
+  open_url "$url"
+}
+
+started=0
+if [[ "$wrote" == "1" ]]; then
+  default="$(gh repo view "$repo" --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null)" || default=""
+  branch="$(git -C "$top" symbolic-ref --short -q HEAD 2>/dev/null)" || branch=""
+  say ""
+  if [[ -n "$default" && "$branch" == "$default" ]]; then
+    answer=""
+    say "Once the app is installed: commit $wf_rel, push it to $default and start a first run that"
+    say "only lists? It commits nothing else. [y/N]"
+    read -r answer || true
+    if [[ "$answer" == [yY] ]] && first_run; then started=1; fi
+  else
+    say "This clone is not on the default branch${default:+ $default}: commit and push $wf_rel there yourself."
+  fi
+fi
+
 say ""
 say "Then:"
-say "  1. Commit and push .github/workflows/maintenance-agent.yml."
-say "  2. Start the workflow 'Maintenance agent' by hand (Actions tab) and check the list."
-say "  3. Remove 'list-only: true' from the workflow; from then on it runs every night."
+if [[ "$started" == "0" ]]; then
+  say "  - Commit and push $wf_rel to the default branch."
+  say "  - Start the workflow 'Maintenance agent' by hand (Actions tab) and check the list."
+fi
+if [[ "$wrote" == "1" ]]; then
+  say "  - Once the list looks right, let the agent work without writing anything:"
+  say "      gh variable set MAINT_MODE --repo $repo --body dry-run"
+  say "  - Once its results look right, from then on every night for real:"
+  say "      gh variable set MAINT_MODE --repo $repo --body live"
+fi

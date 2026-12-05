@@ -28,7 +28,15 @@ cat >"$BIN/gh" <<'EOF'
 printf '%s\n' "$*" >>"$STUB_OUT/gh.args"
 case "$1 $2" in
   "auth status") exit "${STUB_GH_AUTH:-0}" ;;
-  "repo view") [[ -z "${STUB_NO_REPO:-}" ]] || exit 1; echo "${STUB_REPO:-acme/app}" ;;
+  "repo view")
+    [[ -z "${STUB_NO_REPO:-}" ]] || exit 1
+    case "$*" in
+      *defaultBranchRef*) echo "${STUB_DEFAULT:-main}" ;;
+      *) echo "${STUB_REPO:-acme/app}" ;;
+    esac ;;
+  "workflow run") ;;
+  "run list") echo "4711 https://github.com/acme/app/actions/runs/4711" ;;
+  "run watch") echo "watching the run"; exit "${STUB_WATCH:-0}" ;;
   "api user") echo "${STUB_USER:-acme}" ;;
   "api users/"*) echo "${STUB_OWNER_TYPE:-User}" ;;
   "variable list") printf '%s' "${STUB_VARS:-}" ;;
@@ -84,12 +92,22 @@ chmod +x "$BIN"/*
 # --- Running the script --------------------------------------------------------
 # Variables a case may set in front of the call, e.g. STUB_NC=fail run ...
 PASS=(STUB_GH_AUTH STUB_NO_REPO STUB_REPO STUB_VARS STUB_SECRETS STUB_SECRET_FAIL STUB_CURL_FAIL
-  STUB_NC SETUP_TIMEOUT STUB_USER STUB_OWNER_TYPE)
+  STUB_NC SETUP_TIMEOUT STUB_USER STUB_OWNER_TYPE STUB_DEFAULT STUB_WATCH)
 
 fresh() {
-  rm -rf "$OUT" "$W" "$TMPD"
+  rm -rf "$OUT" "$W" "$TMPD" "$T/remote.git"
   mkdir -p "$OUT" "$TMPD"
   git init --quiet "$W"
+  # On main, with a remote to push to, as a clone of the repo would be.
+  git init --quiet --bare "$T/remote.git"
+  git -C "$W" symbolic-ref HEAD refs/heads/main
+  git -C "$W" remote add origin "$T/remote.git"
+  git -C "$W" config branch.main.remote origin
+  git -C "$W" config branch.main.merge refs/heads/main
+  if [[ -n "${STAGED:-}" ]]; then
+    printf 'work in progress\n' >"$W/$STAGED"
+    git -C "$W" add "$STAGED"
+  fi
   if [[ -n "${EXISTING_WORKFLOW:-}" ]]; then
     mkdir -p "$W/.github/workflows"
     printf '%s\n' "$EXISTING_WORKFLOW" >"$W/.github/workflows/maintenance-agent.yml"
@@ -97,7 +115,9 @@ fresh() {
 }
 environment() {
   local name
-  ENV=(PATH="$BIN:$PATH" HOME="$T" TMPDIR="$TMPD" STUB_OUT="$OUT" STUB_FIXTURE="$FIXTURE")
+  ENV=(PATH="$BIN:$PATH" HOME="$T" TMPDIR="$TMPD" STUB_OUT="$OUT" STUB_FIXTURE="$FIXTURE"
+    GIT_AUTHOR_NAME=Tester GIT_AUTHOR_EMAIL=tester@example.invalid
+    GIT_COMMITTER_NAME=Tester GIT_COMMITTER_EMAIL=tester@example.invalid)
   for name in "${PASS[@]}"; do
     if [[ -n "${!name+x}" ]]; then ENV+=("$name=${!name}"); fi
   done
@@ -127,6 +147,11 @@ run_paste() {
   for _ in $(seq 100); do [[ -s "$OUT/form.html" ]] && break; sleep 0.1; done
   state="$(form_state)"
   printf '%s\n' "${address//STATE/$state}" >&3
+  # FIRST_RUN: the answer to the question about the first run, once it is asked.
+  if [[ -n "${FIRST_RUN:-}" ]]; then
+    for _ in $(seq 100); do grep -q 'start a first run that' "$OUT/stderr" && break; sleep 0.1; done
+    printf '%s\n' "$FIRST_RUN" >&3
+  fi
   exec 3>&-
   wait "$pid" || status=$?
   return "$status"
@@ -199,7 +224,16 @@ grep -qx 'POST' "$OUT/curl.args" || fail "exchange not a POST"
 wf="$W/.github/workflows/maintenance-agent.yml"
 grep -qF "uses: thorsten/maintenance-agent@$RELEASE" "$wf" || fail "workflow not pinned to $RELEASE"
 grep -qF 'anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}' "$wf" || fail "workflow: model input"
-grep -qF 'list-only: true' "$wf" || fail "workflow: first run not list-only"
+# The mode comes from the variable MAINT_MODE: unset or unknown lists, only two values write.
+grep -qF "list-only: \${{ vars.MAINT_MODE != 'dry-run' && vars.MAINT_MODE != 'live' }}" "$wf" \
+  || fail "workflow: list-only does not follow MAINT_MODE"
+grep -qF "dry-run: \${{ vars.MAINT_MODE == 'dry-run' }}" "$wf" || fail "workflow: dry-run does not follow MAINT_MODE"
+[[ "$(grep -cE '^ *(list-only|dry-run):' "$wf")" == "2" ]] || fail "workflow: more than one way to set the mode"
+[[ ! -e "$OUT/variable.MAINT_MODE" ]] || fail "MAINT_MODE set by the setup"
+# Without a yes nothing is committed, pushed or started.
+[[ -z "$(git -C "$W" rev-list --all 2>/dev/null)" ]] || fail "committed without a yes"
+if grep -q '^workflow run\|^run ' "$OUT/gh.args"; then fail "run started without a yes"; fi
+grep -qF 'gh variable set MAINT_MODE --repo acme/app --body live' "$OUT/stderr" || fail "way to go live not shown"
 grep -qF 'app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}' "$wf" || fail "workflow: client ID"
 grep -qx 'https://github.com/apps/maintenance-agent-acme/installations/new' "$OUT/opened" \
   || fail "installation page not opened"
@@ -230,6 +264,34 @@ run_paste '  http://127.0.0.1:1/callback?code=c0de42&state=STATE  ' \
 grep -qx 'https://api.github.com/app-manifests/c0de42/conversions' "$OUT/curl.args" || fail "paste: code"
 if run_paste 'http://127.0.0.1:1/callback?code=c0de42&state=0000'; then fail "paste: wrong state accepted"; fi
 if stored_anything; then fail "paste: wrong state stored something"; fi
+
+# --- First run: commit, push, start and watch, only after a yes ----------------------------
+# A file the user has staged stays out of the commit.
+STAGED=wip.txt FIRST_RUN=y run_paste 'http://127.0.0.1:1/callback?code=c0de42&state=STATE' \
+  || fail "first run: $(cat "$OUT/stderr")"
+[[ "$(git -C "$W" log --format=%s main)" == "ci: add the maintenance agent" ]] || fail "first run: no commit"
+[[ "$(git -C "$W" show --name-only --format= main)" == ".github/workflows/maintenance-agent.yml" ]] \
+  || fail "first run: commit holds more than the workflow file"
+[[ "$(git -C "$W" diff --cached --name-only)" == "wip.txt" ]] || fail "first run: staged file not left staged"
+[[ "$(git -C "$T/remote.git" rev-parse main)" == "$(git -C "$W" rev-parse main)" ]] || fail "first run: not pushed"
+grep -qx 'workflow run maintenance-agent.yml --repo acme/app' "$OUT/gh.args" || fail "first run: not started"
+grep -qx 'run watch 4711 --repo acme/app --exit-status' "$OUT/gh.args" || fail "first run: not watched"
+grep -qx 'https://github.com/acme/app/actions/runs/4711' "$OUT/opened" || fail "first run: page not opened"
+if grep -q 'Commit and push' "$OUT/stderr"; then fail "first run: manual steps shown all the same"; fi
+no_leaks
+FIRST_RUN=n run_paste 'http://127.0.0.1:1/callback?code=c0de42&state=STATE' || fail "answer no failed"
+[[ -z "$(git -C "$W" rev-list --all)" ]] || fail "answer no: committed"
+if grep -q '^workflow run' "$OUT/gh.args"; then fail "answer no: run started"; fi
+grep -q 'Commit and push' "$OUT/stderr" || fail "answer no: manual steps not shown"
+# A failed run is reported, the setup itself is done.
+STUB_WATCH=1 FIRST_RUN=y run_paste 'http://127.0.0.1:1/callback?code=c0de42&state=STATE' \
+  || fail "failed first run ends the setup with an error"
+grep -q 'first run failed' "$OUT/stderr" || fail "failed first run not reported"
+# Not on the default branch: no question, nothing committed.
+STUB_DEFAULT=trunk run "$(printf '1\n%s\n' "$KEY")" || fail "other default branch failed"
+if grep -q 'start a first run that' "$OUT/stderr"; then fail "other default branch: asked all the same"; fi
+grep -q 'not on the default branch trunk' "$OUT/stderr" || fail "other default branch: not named"
+[[ -z "$(git -C "$W" rev-list --all)" ]] || fail "other default branch: committed"
 
 # --- The app belongs to the account that owns the repo ------------------------------
 # A repo of an organisation, without --org: the app is created there, or it could not be
@@ -279,6 +341,7 @@ STUB_VARS=$'MAINT_APP_CLIENT_ID\n' run "$(printf '1\n%s\n' "$KEY")" --yes || fai
 [[ -e "$OUT/variable.MAINT_APP_CLIENT_ID" ]] || fail "--yes: variable not stored"
 EXISTING_WORKFLOW='# mine' run "$(printf '1\n%s\n' "$KEY")" || fail "existing workflow file"
 [[ "$(cat "$W/.github/workflows/maintenance-agent.yml")" == "# mine" ]] || fail "existing workflow file changed"
+if grep -q 'start a first run that' "$OUT/stderr"; then fail "existing workflow file: first run offered"; fi
 
 # --- Answers that do not belong to this setup ------------------------------------------
 STUB_NC=wrongstate refused "wrong state" "$(printf '1\n%s\n' "$KEY")"

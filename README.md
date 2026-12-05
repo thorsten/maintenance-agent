@@ -59,7 +59,16 @@ gh api -H 'Accept: application/vnd.github.raw' \
 bash setup-github.sh            # --org NAME for an organisation, --name for another app name
 ```
 
-It asks for the model access (Anthropic API key or the token of a Claude subscription), opens GitHub's page for a new app with everything filled in, stores client ID, private key and the model access in the repo, writes `.github/workflows/maintenance-agent.yml` (first run with `list-only: true`) and opens the page that installs the app. It commits and pushes nothing. Read it before you run it; `nc` is optional. The steps below do the same by hand.
+It asks for the model access (Anthropic API key or the token of a Claude subscription), opens GitHub's page for a new app with everything filled in, stores client ID, private key and the model access in the repo, writes `.github/workflows/maintenance-agent.yml` and opens the page that installs the app. At the end it asks whether to commit that file, push it to the default branch and start a first run; only with a yes does it commit (that file and nothing else), push and watch the run. Read it before you run it; `nc` is optional. The steps below do the same by hand.
+
+The workflow it writes takes its mode from the repository variable `MAINT_MODE`: unset, it only lists the PRs it would process. Going live needs no change to the file:
+
+```bash
+gh variable set MAINT_MODE --body dry-run   # the agent works, but pushes, comments and labels nothing
+gh variable set MAINT_MODE --body live      # from now on for real
+```
+
+Any other value lists only, so a typo never turns into a real run.
 
 The [GitHub Action](#github-action) needs three values in the repo that runs it: a variable `MAINT_APP_CLIENT_ID` and the secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`. The first two come from a GitHub App of your own, the third from Anthropic.
 
@@ -81,7 +90,7 @@ The [GitHub Action](#github-action) needs three values in the repo that runs it:
    ```
 
    Delete the `.pem` file afterwards.
-7. **Add the workflow** from [GitHub Action](#github-action) to that repo. Do the first run with `list-only: true`: it creates the app token, lists the PRs that would be processed, starts no agent and costs nothing.
+7. **Add the workflow** from [GitHub Action](#github-action) to that repo. Do the first run with `list-only: true`: it creates the app token, lists the PRs that would be processed, starts no agent and costs nothing. To switch modes with a variable instead of editing the file, see "Mode from a variable" under [GitHub Action](#github-action).
 
 A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.js`; its workflows then use the same variable and secrets.
 
@@ -197,6 +206,15 @@ The action creates the token of the GitHub App, pulls the Docker image published
 The container does not get the environment of the job. It gets these variables, each only if it is set: `BRANCH_PREFIX`, `MAX_TURNS`, `CI_LOG_LINES`, `NEEDS_HUMAN_LABEL`, `AGENT_LABEL`, `REPORT_LANGUAGE`, `ALLOWED_TOOLS`, `AGENT_NAME`, `AGENT_EMAIL`, `GITHUB_SEARCH_SCOPE`, `GITHUB_API`, `GITHUB_GRAPHQL_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`, plus what the inputs set. A variable that is set to nothing is passed as empty, which for `AGENT_LABEL` means "no label". For anything else, such as the variables Claude Code needs for Bedrock, Vertex or Foundry, name the variables in `pass-env`.
 
 On GitHub Enterprise Server the runner sets `GITHUB_GRAPHQL_URL` to the server's API, and the action sets `GITHUB_API` to match unless you set it yourself. That path has not run against an Enterprise Server.
+
+**Mode from a variable.** To switch between listing, dry run and real run without editing the workflow, let a repository variable set the two inputs. This is what the setup script writes:
+
+```yaml
+          list-only: ${{ vars.MAINT_MODE != 'dry-run' && vars.MAINT_MODE != 'live' }}
+          dry-run: ${{ vars.MAINT_MODE == 'dry-run' }}
+```
+
+Unset or any other value lists only; `dry-run` and `live` are set with `gh variable set MAINT_MODE --body …`.
 
 **Isolated.** With `isolated: true` the orchestrator runs on the runner and starts the agent in a container of its own, which gets the model access and no platform token. `AGENT_ENV` and `AGENT_NETWORK` apply as described in the next section; `pass-env` plays no part there.
 
