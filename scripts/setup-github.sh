@@ -316,19 +316,21 @@ open_url "https://github.com/apps/$slug/installations/new"
 # runs only see workflows there) and starts a run that only lists.
 wf_rel=".github/workflows/maintenance-agent.yml"
 first_run() {
-  local i id="" url="" found=""
-  git -C "$top" add -- "$wf_rel" \
-    && git -C "$top" commit -q -m "ci: add the maintenance agent" -- "$wf_rel" \
-    || { say "Committing $wf_rel failed: commit and push it yourself."; return 1; }
+  local id="" url="" found=""
+  if ! { git -C "$top" add -- "$wf_rel" \
+    && git -C "$top" commit -q -m "ci: add the maintenance agent" -- "$wf_rel"; }; then
+    say "Committing $wf_rel failed: commit and push it yourself."
+    return 1
+  fi
   git -C "$top" push -q \
     || { say "Pushing failed: the commit is there, push it yourself."; return 1; }
   # GitHub needs a moment before it knows a workflow that was just pushed.
-  for i in 1 2 3 4 5 6 7 8 9 10; do
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
     if gh workflow run maintenance-agent.yml --repo "$repo" >/dev/null 2>&1; then found=1; break; fi
     sleep 3
   done
   [[ -n "$found" ]] || { say "GitHub did not start the workflow: start it on the Actions tab."; return 1; }
-  for i in 1 2 3 4 5 6 7 8 9 10; do
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
     found="$(gh run list --repo "$repo" --workflow maintenance-agent.yml --event workflow_dispatch \
       --limit 1 --json databaseId,url --jq '.[] | "\(.databaseId) \(.url)"' 2>/dev/null)" || found=""
     if [[ -n "$found" ]]; then break; fi
