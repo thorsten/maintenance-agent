@@ -5,6 +5,16 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.10.0 (2026-12-05)
+
+### Features
+
+- run on gitlab and azure devops without a copy of this repo (7ec6dbc)
+
+### Fixes
+
+- hide the pipeline tokens from the agent process (1378ea9)
+
 ## 0.9.0 (2026-12-05)
 
 ### Features

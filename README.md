@@ -56,7 +56,7 @@ Every [option](#command-line) works the same way, e.g. `--list` instead of `--do
 
 ```bash
 gh api -H 'Accept: application/vnd.github.raw' \
-  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.9.0' > setup-github.sh
+  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.10.0' > setup-github.sh
 bash setup-github.sh            # --org NAME for an organisation, --name for another app name
 ```
 
@@ -101,7 +101,7 @@ Without a copy of this repo: include the template in the `.gitlab-ci.yml` of any
 
 ```yaml
 include:
-  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.9.0/gitlab/maintenance-agent.yml'
+  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.10.0/gitlab/maintenance-agent.yml'
 ```
 
 - Group access token (role Developer, scopes `api`, `write_repository`) as the masked CI/CD variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) and optionally `MAINT_GROUP`.
@@ -183,7 +183,7 @@ jobs:
     # The app token is valid for one hour; the run has to finish before that.
     timeout-minutes: 55
     steps:
-      - uses: thorsten/maintenance-agent@v0.9.0
+      - uses: thorsten/maintenance-agent@v0.10.0
         with:
           app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
@@ -212,7 +212,7 @@ The action creates the token of the GitHub App, pulls the Docker image published
 **Further settings.** Every other [setting](#configuration) is an environment variable on the step:
 
 ```yaml
-      - uses: thorsten/maintenance-agent@v0.9.0
+      - uses: thorsten/maintenance-agent@v0.10.0
         env:
           REPORT_LANGUAGE: German
           MAX_TURNS: '60'
