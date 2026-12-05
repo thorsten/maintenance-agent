@@ -9,6 +9,13 @@
   --button: #1b4fd8;
   --button-text: #ffffff;
   --border: #c9cdd6;
+  /* Colours of the icon: blue as the accent, green for a pushed fix, amber for needs-human. */
+  --accent: #1b4fd8;
+  --accent-soft: #e6edff;
+  --ok: #1a7f37;
+  --ok-soft: #e7f6ea;
+  --warn: #8a5a00;
+  --warn-soft: #fff4d6;
 }
 
 /* Dark: when the system asks for it and the visitor did not choose light, or when the visitor chose dark. */
@@ -23,6 +30,12 @@
     --button: #9cc0ff;
     --button-text: #0b1530;
     --border: #3a3f4b;
+    --accent: #9cc0ff;
+    --accent-soft: #16223f;
+    --ok: #7ee2a8;
+    --ok-soft: #12291c;
+    --warn: #f2c35b;
+    --warn-soft: #2d2410;
   }
 }
 :root[data-theme="dark"] {
@@ -35,13 +48,21 @@
   --button: #9cc0ff;
   --button-text: #0b1530;
   --border: #3a3f4b;
+  --accent: #9cc0ff;
+  --accent-soft: #16223f;
+  --ok: #7ee2a8;
+  --ok-soft: #12291c;
+  --warn: #f2c35b;
+  --warn-soft: #2d2410;
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: var(--background);
+  /* A band in the accent colour behind header and title that fades into the page. */
+  background: linear-gradient(180deg, var(--accent-soft) 0, var(--background) 34rem) no-repeat,
+    var(--background);
   color: var(--text);
   font: 1.0625rem/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
@@ -179,11 +200,13 @@ figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.4rem; }
   vertical-align: top;
 }
 .sample th { font-weight: 600; }
+.sample .outcome-pushed { color: var(--ok); font-weight: 600; }
+.sample .outcome-human { color: var(--warn); font-weight: 600; }
 .sample .number { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
 
 .steps { max-width: 46rem; padding-left: 1.4rem; margin: 0; }
 .steps li { margin-bottom: 0.6rem; padding-left: 0.3rem; }
-.steps li::marker { font-weight: 600; }
+.steps li::marker { font-weight: 600; color: var(--accent); }
 
 .text { max-width: 46rem; }
 
@@ -210,7 +233,7 @@ figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.4rem; }
   top: 50%;
   right: -1.65rem;
   transform: translateY(-50%);
-  color: var(--muted);
+  color: var(--accent);
   font-size: 1.3rem;
 }
 .flow-fork ul { display: grid; gap: 0.75rem; padding: 0; margin: 0; list-style: none; }
@@ -222,7 +245,10 @@ figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.4rem; }
 }
 .flow-step strong { display: block; }
 .flow-step span { display: block; color: var(--muted); font-size: 0.95rem; line-height: 1.4; }
-.flow-stuck { border-style: dashed; }
+.flow-pushed { background: var(--ok-soft); border-color: var(--ok); }
+.flow-pushed strong { color: var(--ok); }
+.flow-stuck { background: var(--warn-soft); border-color: var(--warn); border-style: dashed; }
+.flow-stuck strong { color: var(--warn); }
 .flow-note { color: var(--muted); margin: 0 0 1.5rem; }
 
 @media (max-width: 40rem) {
@@ -248,9 +274,11 @@ figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.4rem; }
 }
 .features li {
   background: var(--surface);
+  border-left: 4px solid var(--accent);
   border-radius: 0.75rem;
   padding: 1rem 1.1rem;
 }
+.features h3 { color: var(--accent); }
 .features p { margin: 0; color: var(--muted); }
 
 code { font: 0.92em/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
