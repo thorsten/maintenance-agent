@@ -187,6 +187,53 @@ figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.4rem; }
 
 .text { max-width: 46rem; }
 
+/* Flow graphic of "How it works": boxes left to right, the third column forks in two. The arrows
+   sit in the gaps between the columns; on narrow screens the boxes stack and the arrows point down. */
+.flow {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2.25rem;
+  align-items: center;
+  padding: 0;
+  margin: 0 0 0.75rem;
+  list-style: none;
+}
+.flow > li { position: relative; }
+.flow > li:not(:last-child)::after {
+  content: "\2192";
+  content: "\2192" / "";
+  position: absolute;
+  top: 50%;
+  right: -1.65rem;
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: 1.3rem;
+}
+.flow-fork ul { display: grid; gap: 0.75rem; padding: 0; margin: 0; list-style: none; }
+.flow-step {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.75rem 0.9rem;
+}
+.flow-step strong { display: block; }
+.flow-step span { display: block; color: var(--muted); font-size: 0.95rem; line-height: 1.4; }
+.flow-stuck { border-style: dashed; }
+.flow-note { color: var(--muted); margin: 0 0 1.5rem; }
+
+@media (max-width: 40rem) {
+  .flow { grid-template-columns: 1fr; gap: 2rem; }
+  .flow > li:not(:last-child)::after {
+    top: auto;
+    right: auto;
+    bottom: -1.75rem;
+    left: 50%;
+    transform: translateX(-50%);
+    content: "\2193";
+    content: "\2193" / "";
+  }
+}
+
 .features {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
