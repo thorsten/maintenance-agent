@@ -107,10 +107,18 @@ jobs:
 
           # The same build again, from the builder's cache, pushed without a tag. The manifest
           # job gives the tags, so a release that built on one architecture only gets none.
+          # The first publish of a package can refuse one architecture with "denied" while the
+          # other one creates the package. Running the job again helped, so the push is retried.
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
-          docker buildx build "${labels[@]}" --provenance=false \
-            --metadata-file "$RUNNER_TEMP/metadata.json" \
-            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" .
+          for attempt in 1 2 3; do
+            docker buildx build "${labels[@]}" --provenance=false \
+              --metadata-file "$RUNNER_TEMP/metadata.json" \
+              --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" . \
+              && break
+            [[ "$attempt" -lt 3 ]] || { echo "the push failed $attempt times" >&2; exit 1; }
+            echo "the push failed, trying again in 30 seconds" >&2
+            sleep 30
+          done
           digest="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/metadata.json")"
           [[ "$digest" == sha256:* ]] || { echo "no digest in the build metadata" >&2; exit 1; }
           echo "$ARCH=$digest" >>"$GITHUB_OUTPUT"
