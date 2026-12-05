@@ -51,6 +51,9 @@ jobs:
       - name: Site test
         run: bash tests/site.sh
 
+      - name: Setup test
+        run: bash tests/setup.sh
+
   commits:
     name: Commit messages
     runs-on: ubuntu-24.04

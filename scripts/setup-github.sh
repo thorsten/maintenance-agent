@@ -1,0 +1,282 @@
+#!/usr/bin/env bash
+# Sets up the Maintenance Agent GitHub Action for the repo in the current directory: creates a
+# GitHub App from a manifest, stores its client ID and private key and the model access as a
+# variable and secrets of the repo, writes the workflow file and opens the page that installs
+# the app. It commits and pushes nothing.
+#
+# Usage: bash setup-github.sh [--org NAME] [--name APP-NAME] [--yes]
+#   --org NAME       create the app under this organisation instead of your personal account
+#   --name APP-NAME  name of the app, unique on all of GitHub; default maintenance-agent-<owner>
+#   --yes            overwrite an existing variable or secret without asking
+#
+# Needs gh (logged in), git, jq and curl. Without nc you paste an address from the browser.
+set -euo pipefail
+
+# The release this script belongs to: the workflow file uses the action of this release.
+# scripts/release.sh raises it.
+RELEASE=v0.7.0
+SITE=https://thorsten.github.io/maintenance-agent/
+# Seconds to wait for GitHub's redirect.
+TIMEOUT="${SETUP_TIMEOUT:-600}"
+
+die() { echo "setup: $*" >&2; exit 1; }
+say() { echo "$*" >&2; }
+
+# --- Arguments ---------------------------------------------------------------
+org=""
+name=""
+yes=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --org) [[ $# -ge 2 ]] || die "--org needs a name"; org="$2"; shift 2 ;;
+    --name) [[ $# -ge 2 ]] || die "--name needs a name"; name="$2"; shift 2 ;;
+    --yes) yes=1; shift ;;
+    -h|--help) sed -n '2,12s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) die "unknown argument '$1'" ;;
+  esac
+done
+valid='^[A-Za-z0-9][A-Za-z0-9-]*$'
+if [[ -n "$org" && ! "$org" =~ $valid ]]; then die "--org: '$org' is not a GitHub account name"; fi
+if [[ -n "$name" && ! "$name" =~ $valid ]]; then die "--name: letters, digits and dashes only"; fi
+if [[ ${#name} -gt 34 ]]; then die "--name: at most 34 characters, GitHub's limit for app names"; fi
+
+# --- Checks ------------------------------------------------------------------
+for cmd in gh git jq curl; do
+  command -v "$cmd" >/dev/null 2>&1 || die "$cmd is needed but not installed"
+done
+gh auth status >/dev/null 2>&1 || die "gh is not logged in: run 'gh auth login' first"
+repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)" \
+  || die "this directory is not a clone of a GitHub repo"
+[[ "$repo" == */* ]] || die "gh names no repo for this directory"
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "this directory is not a git repo"
+owner="${org:-${repo%%/*}}"
+if [[ -z "$name" ]]; then
+  name="maintenance-agent-$owner"
+  name="${name:0:34}"
+  name="${name%-}"
+fi
+if [[ -n "$org" ]]; then
+  apps_page="https://github.com/organizations/$org/settings/apps"
+  new_app="https://github.com/organizations/$org/settings/apps/new"
+else
+  apps_page="https://github.com/settings/apps"
+  new_app="https://github.com/settings/apps/new"
+fi
+
+# --- Model access, asked before anything is created ----------------------------
+say "Model access for the agent:"
+say "  1) Anthropic API key (sk-ant-...)"
+say "  2) Token of a Claude Pro or Max subscription, from 'claude setup-token'"
+read -r -p "Choose 1 or 2: " choice || die "no answer"
+case "$choice" in
+  1) model_secret=ANTHROPIC_API_KEY; model_input=anthropic-api-key ;;
+  2) model_secret=CLAUDE_CODE_OAUTH_TOKEN; model_input=claude-code-oauth-token ;;
+  *) die "answer 1 or 2" ;;
+esac
+model_value=""
+read -r -s -p "Value of $model_secret (not shown): " model_value || true
+say ""
+[[ -n "$model_value" ]] || die "$model_secret is empty"
+
+# --- Existing values -----------------------------------------------------------
+existing="$({
+  gh variable list --repo "$repo" --json name --jq '.[].name'
+  gh secret list --repo "$repo" --json name --jq '.[].name'
+} 2>/dev/null)" || die "cannot read the variables and secrets of $repo: you need admin rights there"
+taken=""
+for wanted in MAINT_APP_CLIENT_ID MAINT_APP_PRIVATE_KEY "$model_secret"; do
+  if printf '%s\n' "$existing" | grep -qx "$wanted"; then taken="$taken $wanted"; fi
+done
+if [[ -n "$taken" && "$yes" == "0" ]]; then
+  answer=""
+  read -r -p "$repo has$taken already. Overwrite? [y/N] " answer || true
+  [[ "$answer" == [yY] ]] || die "stopped, nothing was created"
+fi
+
+# --- Manifest and form -----------------------------------------------------------
+state="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
+port=$((49152 + RANDOM % 16384))
+dir="$(mktemp -d)"
+chmod 700 "$dir"
+listener_pid=""
+cleanup() {
+  if [[ -n "$listener_pid" ]]; then kill "$listener_pid" 2>/dev/null || true; fi
+  rm -rf "$dir"
+}
+trap cleanup EXIT
+
+manifest="$(jq -nc --arg name "$name" --arg url "$SITE" \
+  --arg redirect "http://127.0.0.1:$port/callback" '{
+    name: $name, url: $url, public: false,
+    hook_attributes: {url: $url, active: false},
+    redirect_url: $redirect,
+    default_permissions: {contents: "write", pull_requests: "write", issues: "write",
+      workflows: "write", actions: "read", checks: "read", statuses: "read"}
+  }')"
+html_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' \
+    -e 's/"/\&quot;/g' -e "s/'/\&#39;/g"
+}
+cat >"$dir/form.html" <<EOF
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Create the GitHub App</title></head>
+<body>
+<form id="create" method="post" action="$new_app?state=$state">
+<input type="hidden" name="manifest" value="$(html_escape "$manifest")">
+<p>Sending the manifest of the Maintenance Agent app to GitHub. If nothing happens, press the button.</p>
+<button type="submit">Create the GitHub App on GitHub</button>
+</form>
+<script>document.getElementById("create").submit();</script>
+</body></html>
+EOF
+
+page='<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Maintenance Agent</title></head><body><p>Done. Go back to the terminal.</p></body></html>'
+printf 'HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' \
+  "${#page}" "$page" >"$dir/response"
+: >"$dir/request"
+
+open_url() {
+  if [[ "$(uname)" == "Darwin" ]] && command -v open >/dev/null 2>&1; then
+    open "$1" || say "Open in a browser: $1"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$1" >/dev/null 2>&1 || say "Open in a browser: $1"
+  else
+    say "Open in a browser: $1"
+  fi
+}
+
+# --- Listener: one connection after the other until GitHub's redirect arrives --------
+# Each connection gets the "Done" page. A connection without the redirect (a browser's
+# preconnect) starts the next nc. nc ending with an error means it cannot listen here.
+listen() {
+  local nc_pid=""
+  trap 'if [[ -n "$nc_pid" ]]; then kill "$nc_pid" 2>/dev/null; fi; exit 0' TERM
+  while :; do
+    nc -l 127.0.0.1 "$port" <"$dir/response" >>"$dir/request" 2>/dev/null &
+    nc_pid=$!
+    wait "$nc_pid" || exit 1
+  done
+}
+if command -v nc >/dev/null 2>&1; then
+  listen &
+  listener_pid=$!
+else
+  say "nc is not installed. After 'Create GitHub App' the browser shows an error page:"
+  say "copy its address, it holds the code for this setup."
+fi
+
+say ""
+say "The browser opens GitHub's page for the new app '$name'. Press 'Create GitHub App' there."
+open_url "$dir/form.html"
+
+request_line() { grep -m 1 -E '^GET /callback\?' "$dir/request" 2>/dev/null || true; }
+line=""
+waited=0
+while [[ -n "$listener_pid" ]]; do
+  line="$(request_line)"
+  if [[ -n "$line" ]]; then break; fi
+  if ! kill -0 "$listener_pid" 2>/dev/null; then
+    line="$(request_line)"
+    listener_pid=""
+    if [[ -z "$line" ]]; then
+      say "nc cannot listen on 127.0.0.1:$port. After 'Create GitHub App' the browser shows an"
+      say "error page: copy its address, it holds the code for this setup."
+    fi
+    break
+  fi
+  if [[ "$waited" -ge "$TIMEOUT" ]]; then
+    die "no answer from GitHub within $TIMEOUT seconds. If the app was created all the same, delete it under $apps_page and start again"
+  fi
+  sleep 1
+  waited=$((waited + 1))
+done
+if [[ -z "$line" ]]; then
+  read -r -p "Address from the browser's address bar: " line || die "no address"
+fi
+
+re_code='[?&]code=([A-Za-z0-9]+)([&[:space:]]|$)'
+re_state='[?&]state=([A-Za-z0-9]+)([&[:space:]]|$)'
+code=""
+got_state=""
+if [[ "$line" =~ $re_code ]]; then code="${BASH_REMATCH[1]}"; fi
+if [[ "$line" =~ $re_state ]]; then got_state="${BASH_REMATCH[1]}"; fi
+[[ "$got_state" == "$state" ]] || die "the answer does not belong to this setup (state differs), nothing was stored. Delete the app under $apps_page if it was created"
+[[ -n "$code" ]] || die "the answer holds no valid code, nothing was stored. Delete the app under $apps_page if it was created"
+
+# --- Exchange and store -------------------------------------------------------------
+app="$(curl -fsS -X POST -H 'Accept: application/vnd.github+json' \
+  "https://api.github.com/app-manifests/$code/conversions")" \
+  || die "GitHub did not hand out the values of the app (the code works once, for one hour). The app exists: delete it under $apps_page and start again"
+client_id="$(printf '%s' "$app" | jq -r '.client_id // empty')"
+slug="$(printf '%s' "$app" | jq -r '.slug // empty')"
+pem="$(printf '%s' "$app" | jq -r '.pem // empty')"
+app=""
+[[ -n "$client_id" && -n "$slug" && -n "$pem" ]] \
+  || die "GitHub's answer lacks client_id, slug or pem: delete the app under $apps_page and start again"
+
+stored=""
+store_failed() {
+  die "storing $1 in $repo failed. Stored so far:${stored:- nothing}. If MAINT_APP_PRIVATE_KEY is missing, generate a new private key under $apps_page/$slug and store it by hand"
+}
+gh variable set MAINT_APP_CLIENT_ID --repo "$repo" --body "$client_id" >/dev/null \
+  || store_failed MAINT_APP_CLIENT_ID
+stored="$stored MAINT_APP_CLIENT_ID"
+printf '%s\n' "$pem" | gh secret set MAINT_APP_PRIVATE_KEY --repo "$repo" >/dev/null \
+  || store_failed MAINT_APP_PRIVATE_KEY
+stored="$stored MAINT_APP_PRIVATE_KEY"
+pem=""
+printf '%s' "$model_value" | gh secret set "$model_secret" --repo "$repo" >/dev/null \
+  || store_failed "$model_secret"
+stored="$stored $model_secret"
+model_value=""
+say "Stored in $repo:$stored"
+
+# --- Workflow file ------------------------------------------------------------------
+workflow="$top/.github/workflows/maintenance-agent.yml"
+if [[ -e "$workflow" ]]; then
+  say "Left $workflow as it is: check that it passes $model_input."
+else
+  mkdir -p "$top/.github/workflows"
+  cat >"$workflow" <<EOF
+name: Maintenance agent
+
+on:
+  schedule:
+    # A few hours after Renovate or Dependabot, so the CI of the update PRs has finished.
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintenance-agent
+  cancel-in-progress: false
+
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    # The app token is valid for one hour; the run has to finish before that.
+    timeout-minutes: 55
+    steps:
+      - uses: thorsten/maintenance-agent@$RELEASE
+        with:
+          app-client-id: \${{ vars.MAINT_APP_CLIENT_ID }}
+          app-private-key: \${{ secrets.MAINT_APP_PRIVATE_KEY }}
+          $model_input: \${{ secrets.$model_secret }}
+          # First check: lists the pull requests it would process, starts no agent, costs
+          # nothing. Remove this line once the list looks right.
+          list-only: true
+EOF
+  say "Wrote $workflow."
+fi
+
+# --- Installation --------------------------------------------------------------------
+say ""
+say "Last step in the browser: install the app and choose the repos the agent may work on."
+open_url "https://github.com/apps/$slug/installations/new"
+say ""
+say "Then:"
+say "  1. Commit and push .github/workflows/maintenance-agent.yml."
+say "  2. Start the workflow 'Maintenance agent' by hand (Actions tab) and check the list."
+say "  3. Remove 'list-only: true' from the workflow; from then on it runs every night."

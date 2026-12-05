@@ -1,0 +1,18 @@
+{
+  "id": 1234567,
+  "slug": "maintenance-agent-acme",
+  "node_id": "A_kwDOtest",
+  "client_id": "Iv23litest",
+  "owner": { "login": "acme", "id": 42, "type": "User" },
+  "name": "maintenance-agent-acme",
+  "description": null,
+  "external_url": "https://thorsten.github.io/maintenance-agent/",
+  "html_url": "https://github.com/apps/maintenance-agent-acme",
+  "created_at": "2026-12-05T10:00:00Z",
+  "updated_at": "2026-12-05T10:00:00Z",
+  "permissions": { "contents": "write", "pull_requests": "write", "issues": "write", "workflows": "write", "actions": "read", "checks": "read", "statuses": "read", "metadata": "read" },
+  "events": [],
+  "client_secret": "client-secret-test",
+  "webhook_secret": null,
+  "pem": "-----BEGIN RSA PRIVATE KEY-----\nMIIfaketestkey\nline2\n-----END RSA PRIVATE KEY-----\n"
+}

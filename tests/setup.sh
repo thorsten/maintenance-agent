@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# Checks scripts/setup-github.sh with stubs for gh, curl, nc, open and xdg-open.
+# Needs bash, git and jq. Creates no app and talks to no server.
+# The ${{ }} of GitHub workflows and the test token are meant literally:
+# shellcheck disable=SC2016
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+
+fail() { echo "FAILED: $*" >&2; exit 1; }
+
+SCRIPT="$ROOT/scripts/setup-github.sh"
+FIXTURE="$ROOT/tests/fixtures/setup/conversion.json"
+RELEASE="$(sed -n 's/^RELEASE=//p' "$SCRIPT")"
+BIN="$T/bin"
+OUT="$T/out"     # what the stubs record
+W="$T/work"      # the clone of the repo that runs the agent
+TMPD="$T/tmp"    # TMPDIR of the script: has to be empty afterwards
+KEY='sk-ant-test key $HOME "quoted" \back'
+PEM="$(jq -r .pem "$FIXTURE")"
+mkdir -p "$BIN"
+
+# --- Stubs ---------------------------------------------------------------------
+cat >"$BIN/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_OUT/gh.args"
+case "$1 $2" in
+  "auth status") exit "${STUB_GH_AUTH:-0}" ;;
+  "repo view") [[ -z "${STUB_NO_REPO:-}" ]] || exit 1; echo "${STUB_REPO:-acme/app}" ;;
+  "variable list") printf '%s' "${STUB_VARS:-}" ;;
+  "secret list") printf '%s' "${STUB_SECRETS:-}" ;;
+  "variable set")
+    prev=""
+    for arg in "$@"; do
+      if [[ "$prev" == "--body" ]]; then printf '%s' "$arg" >"$STUB_OUT/variable.$3"; fi
+      prev="$arg"
+    done ;;
+  "secret set")
+    [[ "$3" != "${STUB_SECRET_FAIL:-}" ]] || exit 1
+    cat >"$STUB_OUT/secret.$3" ;;
+  *) echo "unexpected gh call: $*" >>"$STUB_OUT/unexpected"; exit 1 ;;
+esac
+EOF
+cat >"$BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$STUB_OUT/curl.args"
+if [[ -n "${STUB_CURL_FAIL:-}" ]]; then
+  echo "curl: (22) The requested URL returned error: 422" >&2
+  exit 22
+fi
+cat "$STUB_FIXTURE"
+EOF
+# nc: answers like a browser that GitHub redirected, taking state from the form the browser got.
+cat >"$BIN/nc" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$STUB_OUT/nc.args"
+case "${STUB_NC:-ok}" in
+  fail) exit 1 ;;
+  silent) sleep 1; exit 0 ;;
+esac
+cat >"$STUB_OUT/nc.response"
+for _ in $(seq 50); do [[ -s "$STUB_OUT/form.html" ]] && break; sleep 0.1; done
+state="$(sed -n 's/.*[?&]state=\([A-Za-z0-9]*\).*/\1/p' "$STUB_OUT/form.html" | head -n 1)"
+code=c0de42
+case "${STUB_NC:-ok}" in
+  wrongstate) state=0000 ;;
+  badcode) code='../x' ;;
+esac
+printf 'GET /callback?code=%s&state=%s HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n' "$code" "$state"
+# A browser keeps the connection open: the script must not wait for nc to end.
+sleep 5
+EOF
+cat >"$BIN/open" <<'EOF'
+#!/usr/bin/env bash
+if [[ -f "$1" ]]; then cp "$1" "$STUB_OUT/form.html"; else echo "$1" >>"$STUB_OUT/opened"; fi
+EOF
+cp "$BIN/open" "$BIN/xdg-open"
+chmod +x "$BIN"/*
+
+# --- Running the script --------------------------------------------------------
+# Variables a case may set in front of the call, e.g. STUB_NC=fail run ...
+PASS=(STUB_GH_AUTH STUB_NO_REPO STUB_REPO STUB_VARS STUB_SECRETS STUB_SECRET_FAIL STUB_CURL_FAIL
+  STUB_NC SETUP_TIMEOUT)
+
+fresh() {
+  rm -rf "$OUT" "$W" "$TMPD"
+  mkdir -p "$OUT" "$TMPD"
+  git init --quiet "$W"
+  if [[ -n "${EXISTING_WORKFLOW:-}" ]]; then
+    mkdir -p "$W/.github/workflows"
+    printf '%s\n' "$EXISTING_WORKFLOW" >"$W/.github/workflows/maintenance-agent.yml"
+  fi
+}
+environment() {
+  local name
+  ENV=(PATH="$BIN:$PATH" HOME="$T" TMPDIR="$TMPD" STUB_OUT="$OUT" STUB_FIXTURE="$FIXTURE")
+  for name in "${PASS[@]}"; do
+    if [[ -n "${!name+x}" ]]; then ENV+=("$name=${!name}"); fi
+  done
+}
+# run <stdin> [arguments...]
+run() {
+  local input="$1"
+  shift
+  fresh
+  environment
+  (cd "$W" && printf '%s' "$input" | env -i "${ENV[@]}" bash "$SCRIPT" "$@" \
+    >"$OUT/stdout" 2>"$OUT/stderr")
+}
+# run_paste <address with STATE in it> [arguments...]: nc fails, the address is typed in once the
+# browser has the form, so that it can carry the state of this run.
+run_paste() {
+  local address="$1" pid state status=0
+  shift
+  fresh
+  STUB_NC=fail environment
+  rm -f "$T/in"
+  mkfifo "$T/in"
+  (cd "$W" && env -i "${ENV[@]}" bash "$SCRIPT" "$@" <"$T/in" >"$OUT/stdout" 2>"$OUT/stderr") &
+  pid=$!
+  exec 3>"$T/in"
+  printf '1\n%s\n' "$KEY" >&3
+  for _ in $(seq 100); do [[ -s "$OUT/form.html" ]] && break; sleep 0.1; done
+  state="$(form_state)"
+  printf '%s\n' "${address//STATE/$state}" >&3
+  exec 3>&-
+  wait "$pid" || status=$?
+  return "$status"
+}
+form_state() { sed -n 's/.*[?&]state=\([A-Za-z0-9]*\).*/\1/p' "$OUT/form.html" | head -n 1; }
+form_action() { sed -n 's/.*<form[^>]* action="\([^"]*\)".*/\1/p' "$OUT/form.html"; }
+manifest() {
+  sed -n 's/.*name="manifest" value="\([^"]*\)".*/\1/p' "$OUT/form.html" \
+    | sed -e 's/&quot;/"/g' -e "s/&#39;/'/g" -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
+}
+stored_anything() { compgen -G "$OUT/variable.*" >/dev/null || compgen -G "$OUT/secret.*" >/dev/null; }
+# refused <description> <stdin> [arguments...]: stops with a message and stores nothing.
+refused() {
+  local what="$1" input="$2"
+  shift 2
+  if run "$input" "$@"; then fail "$what: accepted"; fi
+  grep -q '^setup: ' "$OUT/stderr" || fail "$what: no message"
+  if stored_anything; then fail "$what: stored something"; fi
+}
+# no_leaks: neither the private key nor the model token outside the secrets.
+no_leaks() {
+  local f
+  for f in "$OUT"/gh.args "$OUT"/curl.args "$OUT"/nc.args "$OUT"/stdout "$OUT"/stderr \
+           "$W/.github/workflows/maintenance-agent.yml"; do
+    [[ -e "$f" ]] || continue
+    if grep -qF "MIIfaketestkey" "$f"; then fail "private key in $f"; fi
+    if grep -qF "sk-ant-test" "$f"; then fail "model token in $f"; fi
+    if grep -qF "client-secret-test" "$f"; then fail "client secret in $f"; fi
+  done
+  [[ -z "$(ls -A "$TMPD")" ]] || fail "files left in TMPDIR: $(ls -A "$TMPD")"
+}
+
+# --- Bash 3.2 and secrets: constructs the script must not use --------------------
+if grep -nE 'mapfile|readarray|declare -A|<<<|\$\{[A-Za-z_]+,,|wait -n' "$SCRIPT"; then
+  fail "construct that macOS's Bash 3.2 lacks, or a here-string that writes a temp file"
+fi
+[[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no RELEASE=vX.Y.Z line in the script"
+[[ -x "$SCRIPT" ]] || fail "script not executable"
+
+# --- Normal run with an API key --------------------------------------------------
+run "$(printf '1\n%s\n' "$KEY")" || fail "normal run failed: $(cat "$OUT/stderr")"
+[[ "$(cat "$OUT/variable.MAINT_APP_CLIENT_ID")" == "Iv23litest" ]] || fail "client ID not stored"
+[[ "$(cat "$OUT/secret.MAINT_APP_PRIVATE_KEY")" == "$PEM" ]] || fail "private key not stored as is"
+[[ "$(cat "$OUT/secret.ANTHROPIC_API_KEY")" == "$KEY" ]] || fail "special characters: API key changed"
+[[ ! -e "$OUT/secret.CLAUDE_CODE_OAUTH_TOKEN" ]] || fail "subscription token stored without asking"
+[[ ! -e "$OUT/unexpected" ]] || fail "unexpected gh call: $(cat "$OUT/unexpected")"
+# Every gh call names the target repo explicitly.
+grep -E '^(variable|secret) (list|set)' "$OUT/gh.args" | grep -qv -- '--repo acme/app' \
+  && fail "gh call without --repo acme/app"
+# The form: posted to GitHub with a random state.
+[[ "$(form_action)" =~ ^https://github\.com/settings/apps/new\?state=[0-9a-f]{32}$ ]] \
+  || fail "form action: $(form_action)"
+m="$(manifest)"
+[[ "$(jq -r .name <<<"$m")" == "maintenance-agent-acme" ]] || fail "default app name"
+[[ "$(jq -r .public <<<"$m")" == "false" ]] || fail "app not private"
+[[ "$(jq -r .hook_attributes.active <<<"$m")" == "false" ]] || fail "webhook not off"
+[[ "$(jq -r .url <<<"$m")" == "https://thorsten.github.io/maintenance-agent/" ]] || fail "url"
+[[ "$(jq -cS .default_permissions <<<"$m")" == '{"actions":"read","checks":"read","contents":"write","issues":"write","pull_requests":"write","statuses":"read","workflows":"write"}' ]] \
+  || fail "permissions: $(jq -cS .default_permissions <<<"$m")"
+redirect="$(jq -r .redirect_url <<<"$m")"
+[[ "$redirect" =~ ^http://127\.0\.0\.1:([0-9]+)/callback$ ]] || fail "redirect_url: $redirect"
+port="${BASH_REMATCH[1]}"
+[[ "$(cat "$OUT/nc.args")" == "-l 127.0.0.1 $port" ]] || fail "nc not on 127.0.0.1:$port: $(cat "$OUT/nc.args")"
+head -n 1 "$OUT/nc.response" | grep -q '^HTTP/1.1 200 OK' || fail "no answer to the browser"
+# The exchange.
+grep -qx 'https://api.github.com/app-manifests/c0de42/conversions' "$OUT/curl.args" || fail "exchange URL"
+grep -qx 'POST' "$OUT/curl.args" || fail "exchange not a POST"
+# The workflow file and the installation page.
+wf="$W/.github/workflows/maintenance-agent.yml"
+grep -qF "uses: thorsten/maintenance-agent@$RELEASE" "$wf" || fail "workflow not pinned to $RELEASE"
+grep -qF 'anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}' "$wf" || fail "workflow: model input"
+grep -qF 'list-only: true' "$wf" || fail "workflow: first run not list-only"
+grep -qF 'app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}' "$wf" || fail "workflow: client ID"
+grep -qx 'https://github.com/apps/maintenance-agent-acme/installations/new' "$OUT/opened" \
+  || fail "installation page not opened"
+no_leaks
+
+# --- Subscription token, organisation, own name -----------------------------------
+run "$(printf '2\ntok-123\n')" --org acme-org --name my-agent || fail "org run failed: $(cat "$OUT/stderr")"
+[[ "$(cat "$OUT/secret.CLAUDE_CODE_OAUTH_TOKEN")" == "tok-123" ]] || fail "subscription token"
+[[ ! -e "$OUT/secret.ANTHROPIC_API_KEY" ]] || fail "API key stored for a subscription"
+grep -qF 'claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}' \
+  "$W/.github/workflows/maintenance-agent.yml" || fail "workflow: subscription input"
+[[ "$(form_action)" =~ ^https://github\.com/organizations/acme-org/settings/apps/new\?state= ]] \
+  || fail "org form action: $(form_action)"
+[[ "$(manifest | jq -r .name)" == "my-agent" ]] || fail "--name not in the manifest"
+
+# --- Long owner: the default name is cut to GitHub's 34 characters -----------------
+STUB_REPO=a-very-long-organisation-name-xyz/app run "$(printf '1\n%s\n' "$KEY")" \
+  || fail "long owner failed: $(cat "$OUT/stderr")"
+name="$(manifest | jq -r .name)"
+(( ${#name} <= 34 )) || fail "long owner: name has ${#name} characters"
+[[ "$name" == maintenance-agent-a-very-long-* && "$name" != *- ]] || fail "long owner: name $name"
+
+# --- Paste instead of nc, with spaces around the address ---------------------------
+run_paste '  http://127.0.0.1:1/callback?code=c0de42&state=STATE  ' \
+  || fail "paste: run failed: $(cat "$OUT/stderr")"
+[[ "$(cat "$OUT/secret.ANTHROPIC_API_KEY")" == "$KEY" ]] || fail "paste: key not stored"
+grep -qx 'https://api.github.com/app-manifests/c0de42/conversions' "$OUT/curl.args" || fail "paste: code"
+if run_paste 'http://127.0.0.1:1/callback?code=c0de42&state=0000'; then fail "paste: wrong state accepted"; fi
+if stored_anything; then fail "paste: wrong state stored something"; fi
+
+# --- Refusals before anything is created --------------------------------------------
+refused "bad name" "1\nx\n" --name 'x;rm'
+[[ ! -e "$OUT/gh.args" ]] || fail "bad name: gh called"
+refused "name too long" "1\nx\n" --name 'abcdefghijabcdefghijabcdefghijabcde'
+refused "bad org" "1\nx\n" --org 'bad org'
+refused "unknown argument" "1\nx\n" --nonsense
+STUB_GH_AUTH=1 refused "gh not logged in" "$(printf '1\n%s\n' "$KEY")"
+STUB_NO_REPO=1 refused "no repo" "$(printf '1\n%s\n' "$KEY")"
+[[ ! -e "$OUT/form.html" ]] || fail "no repo: browser opened"
+refused "bad choice" "$(printf '3\n%s\n' "$KEY")"
+refused "empty token" "$(printf '1\n\n')"
+
+# --- Existing values ----------------------------------------------------------------
+STUB_SECRETS=$'ANTHROPIC_API_KEY\n' refused "existing secret, answer no" "$(printf '1\n%s\nn\n' "$KEY")"
+[[ ! -e "$OUT/form.html" ]] || fail "existing secret: app created after a no"
+STUB_SECRETS=$'ANTHROPIC_API_KEY\n' run "$(printf '1\n%s\ny\n' "$KEY")" || fail "existing secret, answer yes"
+[[ -e "$OUT/secret.ANTHROPIC_API_KEY" ]] || fail "existing secret, yes: not stored"
+STUB_VARS=$'MAINT_APP_CLIENT_ID\n' run "$(printf '1\n%s\n' "$KEY")" --yes || fail "existing variable, --yes"
+[[ -e "$OUT/variable.MAINT_APP_CLIENT_ID" ]] || fail "--yes: variable not stored"
+EXISTING_WORKFLOW='# mine' run "$(printf '1\n%s\n' "$KEY")" || fail "existing workflow file"
+[[ "$(cat "$W/.github/workflows/maintenance-agent.yml")" == "# mine" ]] || fail "existing workflow file changed"
+
+# --- Answers that do not belong to this setup ------------------------------------------
+STUB_NC=wrongstate refused "wrong state" "$(printf '1\n%s\n' "$KEY")"
+[[ ! -e "$OUT/curl.args" ]] || fail "wrong state: code exchanged"
+STUB_NC=badcode refused "bad code" "$(printf '1\n%s\n' "$KEY")"
+[[ ! -e "$OUT/curl.args" ]] || fail "bad code: exchanged"
+STUB_NC=silent SETUP_TIMEOUT=2 refused "no redirect" "$(printf '1\n%s\n' "$KEY")"
+grep -q "no answer from GitHub" "$OUT/stderr" || fail "timeout not named"
+no_leaks
+
+# --- Failures after the app exists ------------------------------------------------------
+STUB_CURL_FAIL=1 refused "exchange fails" "$(printf '1\n%s\n' "$KEY")"
+grep -qF "https://github.com/settings/apps" "$OUT/stderr" || fail "exchange fails: app page not named"
+STUB_CURL_FAIL=1 refused "exchange fails, org" "$(printf '1\n%s\n' "$KEY")" --org acme-org
+grep -qF "https://github.com/organizations/acme-org/settings/apps" "$OUT/stderr" \
+  || fail "exchange fails, org: app page not named"
+if STUB_SECRET_FAIL=MAINT_APP_PRIVATE_KEY run "$(printf '1\n%s\n' "$KEY")"; then
+  fail "failing secret accepted"
+fi
+grep -q "MAINT_APP_CLIENT_ID" "$OUT/stderr" || fail "failing secret: stored values not named"
+grep -qF "https://github.com/settings/apps/maintenance-agent-acme" "$OUT/stderr" \
+  || fail "failing secret: page for a new key not named"
+no_leaks
+
+echo "Setup test passed"
