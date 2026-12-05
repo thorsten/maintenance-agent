@@ -56,10 +56,10 @@ Every [option](#command-line) works the same way, e.g. `--list` instead of `--do
 **Quickest way: the setup script.** In a clone of the repo that will run the agent, with the [GitHub CLI](https://cli.github.com) logged in:
 
 ```bash
-gh api -H 'Accept: application/vnd.github.raw' \
-  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.10.0' > setup-github.sh
-bash setup-github.sh            # --org NAME for an organisation, --name for another app name
+bash <(gh api -H 'Accept: application/vnd.github.raw' 'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.10.0')
 ```
+
+For an organisation add `--org NAME` at the end, for another app name `--name NAME`. To read the script first, save it instead: replace `bash <(…)` with `… > setup-github.sh`, then run `bash setup-github.sh`.
 
 It asks for the model access (Anthropic API key or the token of a Claude subscription), opens GitHub's page for a new app with everything filled in, stores client ID, private key and the model access in the repo, writes `.github/workflows/maintenance-agent.yml` and opens the page that installs the app. At the end it asks whether to commit that file, push it to the default branch and start a first run; only with a yes does it commit (that file and nothing else), push and watch the run. Read it before you run it; `nc` is optional. The steps below do the same by hand.
 

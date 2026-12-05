@@ -124,12 +124,10 @@
       </ul>
 
       <h2 id="setup">Set it up on GitHub</h2>
-      <p class="text">In a clone of the repository that will run the agent, with the <a href="https://cli.github.com">GitHub CLI</a> logged in, one script does the setup. It asks for the model access, opens GitHub's page for a new app with everything filled in, stores the values in the repository, writes the workflow file and opens the page that installs the app. Read it before you run it:</p>
+      <p class="text">In a clone of the repository that will run the agent, with the <a href="https://cli.github.com">GitHub CLI</a> logged in, one script does the setup. It asks for the model access, opens GitHub's page for a new app with everything filled in, stores the values in the repository, writes the workflow file and opens the page that installs the app. To read it first, save it with <code>&gt; setup-github.sh</code> instead of running it:</p>
       <div class="command">
-        <pre><code id="setup-script-command">gh api -H 'Accept: application/vnd.github.raw' \
-  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.10.0' \
-  &gt; setup-github.sh
-bash setup-github.sh</code></pre>
+        <pre><code id="setup-script-command">bash &lt;(gh api -H 'Accept: application/vnd.github.raw' \
+  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.10.0')</code></pre>
         <button type="button" class="copy" data-copy="setup-script-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
