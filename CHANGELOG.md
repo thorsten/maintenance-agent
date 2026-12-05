@@ -5,6 +5,17 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.8.0 (2026-12-05)
+
+### Features
+
+- **setup:** add a script that creates the GitHub App and stores its values (5a0b39c)
+
+### Fixes
+
+- **setup:** create the app where the repo lives and accept the address any time (7325d16)
+- **release:** raise the release of the setup script and its command (62571ab)
+
 ## 0.7.0 (2026-12-05)
 
 ### Features
