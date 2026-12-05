@@ -74,7 +74,7 @@ git config core.hooksPath .githooks
 
 Check that `git config core.hooksPath` returns `.githooks` before you commit, and never bypass the hook with `--no-verify`. The CI checks the messages of every pull request and push again (`commits` job in `.github/workflows/ci.yml`).
 
-The changelog is generated from these messages (`scripts/release.sh`), so type and subject matter: `feat` and `fix` end up in `CHANGELOG.md`, written for someone who runs the agent. Mark a breaking change with `!` after the type or a `BREAKING CHANGE:` footer; the README section "Releases" lists what counts as breaking. Do not edit `VERSION`, the released sections of `CHANGELOG.md`, the release line of the website (`id="release"` in `site/index.html`) the version in the workflow examples (`maintenance-agent@v…`) and the setup command (`setup-github.sh?ref=v…`) in README and website, or `RELEASE=` in `scripts/setup-github.sh` by hand: `scripts/release.sh` writes them.
+The changelog is generated from these messages (`scripts/release.sh`), so type and subject matter: `feat` and `fix` end up in `CHANGELOG.md`, written for someone who runs the agent. Mark a breaking change with `!` after the type or a `BREAKING CHANGE:` footer; the README section "Releases" lists what counts as breaking. Do not edit `VERSION`, the released sections of `CHANGELOG.md`, the release line of the website (`id="release"` in `site/index.html`), the version in the workflow examples (`maintenance-agent@v…`) and the setup command (`setup-github.sh?ref=v…`) in README and website, or `RELEASE=` in `scripts/setup-github.sh` by hand: `scripts/release.sh` writes them.
 
 ## Security invariants
 
