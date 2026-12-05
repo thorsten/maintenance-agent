@@ -33,7 +33,7 @@
       <h1>Update pull requests, repaired before you review them</h1>
       <p class="lead">Maintenance Agent picks up the Renovate and Dependabot pull requests that have a merge conflict or a red CI, across your GitHub, GitLab and Azure DevOps repositories. Claude Code rebases them, adapts the code and runs the checks. You review and merge. The agent never merges.</p>
       <p><a class="button" href="#setup">Read the setup guide</a></p>
-      <p class="note">Runs as a scheduled pipeline on GitHub Actions, GitLab CI or Azure Pipelines. Early version: the first run belongs in dry-run mode.</p>
+      <p class="note">Runs as a scheduled pipeline on <a href="#setup">GitHub Actions</a>, <a href="#setup-gitlab">GitLab CI</a> or <a href="#setup-azure">Azure Pipelines</a>. Early version: the first run belongs in dry-run mode.</p>
       <p class="note" id="release">Version 0.11.0, released on <time datetime="2026-12-05">5 December 2026</time>. <a href="https://github.com/thorsten/maintenance-agent/blob/main/CHANGELOG.md">Changelog</a></p>
 
       <div class="samples">
@@ -152,6 +152,44 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
       </div>
       </details>
 
+      <h2 id="setup-gitlab">Set it up on GitLab</h2>
+      <p class="text">In a clone of the project that will run the agent, with <a href="https://gitlab.com/gitlab-org/cli">glab</a> logged in, one script does the setup. It asks for the model access and whether Renovate should run from this project too, creates a group access token, stores it and the model access as masked CI/CD variables, adds the include of the template to <code>.gitlab-ci.yml</code> and creates the pipeline schedules. To read it first, save it with <code>&gt; setup-gitlab.sh</code> instead of running it:</p>
+      <div class="command">
+        <pre><code id="gitlab-setup-command">bash &lt;(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/scripts/setup-gitlab.sh)</code></pre>
+        <button type="button" class="copy" data-copy="gitlab-setup-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">Creating the group access token needs the Owner role in the group, and on gitlab.com the Premium tier; otherwise the script asks you to paste a token. At the end it asks whether to commit and push <code>.gitlab-ci.yml</code> and start a first run that only lists the merge requests it would process. Once the list looks right, <code>glab variable set MAINT_MODE dry-run</code> lets the agent work without writing anything, <code>glab variable update MAINT_MODE live</code> makes it real.</p>
+      <details class="manual">
+        <summary>Set it up by hand instead</summary>
+      <ol class="steps">
+        <li><strong>Token.</strong> In the group, under <em>Settings</em>, <em>Access tokens</em>, create a token with the role <em>Developer</em> and the scopes <code>api</code> and <code>write_repository</code>.</li>
+        <li><strong>CI/CD variables</strong> of the project that runs the agent, under <em>Settings</em>, <em>CI/CD</em>, <em>Variables</em>, masked: the token as <code>MAINT_GITLAB_TOKEN</code>, the model access as <code>ANTHROPIC_API_KEY</code> (or <code>CLAUDE_CODE_OAUTH_TOKEN</code>). Optionally <code>MAINT_GROUP</code> with the path of the group, to limit the agent to it.</li>
+        <li><strong>Include the template</strong> in the <code>.gitlab-ci.yml</code> of that project. It runs the published image of its release, and Renovate with the rules of this project:</li>
+      </ol>
+      <div class="command">
+        <pre><code id="gitlab-include">include:
+  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/gitlab/maintenance-agent.yml'</code></pre>
+        <button type="button" class="copy" data-copy="gitlab-include" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <ol class="steps" start="4">
+        <li><strong>Pipeline schedules</strong> under <em>Build</em>, <em>Pipeline schedules</em>: one with the variable <code>MAINT_TASK</code> set to <code>renovate</code> (e.g. 01:17), one with <code>agent</code> a few hours later (e.g. 04:17). Leave out the Renovate schedule if Renovate runs elsewhere already.</li>
+        <li><strong>First run.</strong> Start the agent's schedule by hand. Without <code>MAINT_MODE</code> it only lists; then set the CI/CD variable <code>MAINT_MODE</code> to <code>dry-run</code>, later to <code>live</code>.</li>
+      </ol>
+      </details>
+
+      <h2 id="setup-azure">Set it up on Azure DevOps</h2>
+      <p class="text">Two pipeline files, copied into any repository of your organisation, run the published images. No clone of this project is needed.</p>
+      <ol class="steps">
+        <li><strong>Token.</strong> A service account with a personal access token: <em>Code</em> Read &amp; Write, <em>Pull Request Threads</em> Read &amp; Write, <em>Build</em> Read.</li>
+        <li><strong>Copy the files</strong> <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/maintenance-agent.yml"><code>azure/maintenance-agent.yml</code></a> and, for Renovate, <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/renovate.yml"><code>azure/renovate.yml</code></a> into a repository. Leave out the second one if Renovate runs elsewhere already.</li>
+        <li><strong>Create a pipeline from each</strong> under <em>Pipelines</em>, <em>New pipeline</em>, <em>Existing Azure Pipelines YAML file</em>.</li>
+        <li><strong>Pipeline variables</strong>, secret: the token as <code>MAINT_AZURE_PAT</code> in both, <code>ANTHROPIC_API_KEY</code> in the agent's pipeline. Optionally, not secret: <code>AZURE_DEVOPS_PROJECT</code> to limit the agent to one project, <code>RENOVATE_AUTODISCOVER_FILTER</code> for Renovate.</li>
+        <li><strong>First run.</strong> Run the agent's pipeline by hand. Without <code>MAINT_MODE</code> it only lists the pull requests it would process; then add the pipeline variable <code>MAINT_MODE</code>, not secret, with <code>dry-run</code>, later <code>live</code>. Both pipelines also run every night: Renovate at 01:17, the agent at 04:17 (UTC).</li>
+      </ol>
+      <p class="text">The pipeline files name the image of a release. To update, raise the version in your copy.</p>
+
       <h2>Try it</h2>
       <p class="text">On GitHub there is nothing to clone or install. One step in a workflow of your own creates the token of your GitHub App and runs the agent in the published image. The three values it needs are the ones from the <a href="#setup">setup</a> above. Start with <code>list-only</code>: it shows which pull requests would be processed, starts no agent and costs nothing:</p>
       <div class="command">
@@ -178,7 +216,7 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
       </div>
       <p class="text">Without <code>dry-run</code> and <code>only-pr</code>, and with a schedule on the workflow, the same step is the nightly run. The <a href="https://github.com/thorsten/maintenance-agent#github-action">README</a> has the complete workflow and every input.</p>
 
-      <h3 class="sub">GitLab, Azure DevOps or your own machine</h3>
+      <h3 class="sub">On your own machine</h3>
       <p class="text">The published Docker image needs no clone either, only a <code>.env</code> file with the platform token, written after <a href="https://github.com/thorsten/maintenance-agent/blob/main/.env.example"><code>.env.example</code></a>. Check the setup first. This is free and writes nothing:</p>
       <div class="command">
         <pre><code id="image-command">docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --doctor</code></pre>
@@ -197,25 +235,11 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
         <button type="button" class="copy" data-copy="image-dry-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">With a clone of the repository the same options go to <code>bin/run.sh</code>, which needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. For a nightly run on GitLab, include the template in the <code>.gitlab-ci.yml</code> of any project; on Azure DevOps, copy <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/maintenance-agent.yml"><code>azure/maintenance-agent.yml</code></a> and, for Renovate, <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/renovate.yml"><code>azure/renovate.yml</code></a> into any repository. They run the published images and only list until the variable <code>MAINT_MODE</code> says <code>dry-run</code> or <code>live</code>.</p>
-      <p class="text">On GitLab one script does it all, with <a href="https://gitlab.com/gitlab-org/cli">glab</a> logged in, in a clone of the project: it creates the token, stores the variables, adds the include and creates the schedules, for the agent and, if you want, for Renovate.</p>
-      <div class="command">
-        <pre><code id="gitlab-setup-command">bash &lt;(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/scripts/setup-gitlab.sh)</code></pre>
-        <button type="button" class="copy" data-copy="gitlab-setup-command" hidden>Copy</button>
-        <span class="copy-status" role="status"></span>
-      </div>
-      <p class="text">Or include the template by hand:</p>
-      <div class="command">
-        <pre><code id="gitlab-include">include:
-  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/gitlab/maintenance-agent.yml'</code></pre>
-        <button type="button" class="copy" data-copy="gitlab-include" hidden>Copy</button>
-        <span class="copy-status" role="status"></span>
-      </div>
-      <p class="text">The <a href="https://github.com/thorsten/maintenance-agent#setup">setup guide</a> lists the tokens and schedules.</p>
+      <p class="text">With a clone of the repository the same options go to <code>bin/run.sh</code>, which needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. For a nightly run on <a href="#setup-gitlab">GitLab</a> or <a href="#setup-azure">Azure DevOps</a>, use the setup above.</p>
 
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process. By default agent and pipeline still share one container; with one setting the agent runs in a container of its own that gets the pull request's working copy and the model access, nothing else. A review of every pull request stays mandatory.</p>
-      <p class="text">The GitHub adapter runs against the real platform. The GitLab and Azure DevOps adapters have been checked against sample API responses, not yet against the platforms themselves. Every run reports its cost per pull request.</p>
+      <p class="text">The GitHub adapter runs against the real platform. The GitLab and Azure DevOps adapters, their pipeline files and the GitLab setup script have been checked against sample API responses and the platforms' documentation, not yet against the platforms themselves: do the first run with <code>MAINT_MODE</code> unset. Every run reports its cost per pull request.</p>
       <p class="text">To see all open update pull requests in the macOS menu bar, use <a href="https://thorsten.github.io/maintenance-watcher/">Maintenance Watcher</a>. It recognises the pull requests the agent worked on by their label and shows the result, duration and cost of the run.</p>
       <p class="text">This website sets no cookies, loads nothing from other servers and does not track you. Details are in the <a href="legal.html#privacy">privacy information</a>.</p>
     </main>
