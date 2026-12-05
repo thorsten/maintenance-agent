@@ -29,6 +29,8 @@ printf '%s\n' "$*" >>"$STUB_OUT/gh.args"
 case "$1 $2" in
   "auth status") exit "${STUB_GH_AUTH:-0}" ;;
   "repo view") [[ -z "${STUB_NO_REPO:-}" ]] || exit 1; echo "${STUB_REPO:-acme/app}" ;;
+  "api user") echo "${STUB_USER:-acme}" ;;
+  "api users/"*) echo "${STUB_OWNER_TYPE:-User}" ;;
   "variable list") printf '%s' "${STUB_VARS:-}" ;;
   "secret list") printf '%s' "${STUB_SECRETS:-}" ;;
   "variable set")
@@ -74,7 +76,7 @@ sleep 5
 EOF
 cat >"$BIN/open" <<'EOF'
 #!/usr/bin/env bash
-if [[ -f "$1" ]]; then cp "$1" "$STUB_OUT/form.html"; else echo "$1" >>"$STUB_OUT/opened"; fi
+if [[ -f "$1" ]]; then cp "$1" "$STUB_OUT/form.html"; echo "$1" >"$STUB_OUT/form.path"; else echo "$1" >>"$STUB_OUT/opened"; fi
 EOF
 cp "$BIN/open" "$BIN/xdg-open"
 chmod +x "$BIN"/*
@@ -82,7 +84,7 @@ chmod +x "$BIN"/*
 # --- Running the script --------------------------------------------------------
 # Variables a case may set in front of the call, e.g. STUB_NC=fail run ...
 PASS=(STUB_GH_AUTH STUB_NO_REPO STUB_REPO STUB_VARS STUB_SECRETS STUB_SECRET_FAIL STUB_CURL_FAIL
-  STUB_NC SETUP_TIMEOUT)
+  STUB_NC SETUP_TIMEOUT STUB_USER STUB_OWNER_TYPE)
 
 fresh() {
   rm -rf "$OUT" "$W" "$TMPD"
@@ -109,13 +111,13 @@ run() {
   (cd "$W" && printf '%s' "$input" | env -i "${ENV[@]}" bash "$SCRIPT" "$@" \
     >"$OUT/stdout" 2>"$OUT/stderr")
 }
-# run_paste <address with STATE in it> [arguments...]: nc fails, the address is typed in once the
-# browser has the form, so that it can carry the state of this run.
+# run_paste <address with STATE in it> [arguments...]: nc fails (or does what PASTE_NC says), the
+# address is typed in once the browser has the form, so that it can carry the state of this run.
 run_paste() {
   local address="$1" pid state status=0
   shift
   fresh
-  STUB_NC=fail environment
+  STUB_NC="${PASTE_NC:-fail}" environment
   rm -f "$T/in"
   mkfifo "$T/in"
   (cd "$W" && env -i "${ENV[@]}" bash "$SCRIPT" "$@" <"$T/in" >"$OUT/stdout" 2>"$OUT/stderr") &
@@ -155,6 +157,7 @@ no_leaks() {
     if grep -qF "client-secret-test" "$f"; then fail "client secret in $f"; fi
   done
   [[ -z "$(ls -A "$TMPD")" ]] || fail "files left in TMPDIR: $(ls -A "$TMPD")"
+  if compgen -G "$T/maintenance-agent-setup.*" >/dev/null; then fail "setup directory left in HOME"; fi
 }
 
 # --- Bash 3.2 and secrets: constructs the script must not use --------------------
@@ -203,7 +206,8 @@ grep -qx 'https://github.com/apps/maintenance-agent-acme/installations/new' "$OU
 no_leaks
 
 # --- Subscription token, organisation, own name -----------------------------------
-run "$(printf '2\ntok-123\n')" --org acme-org --name my-agent || fail "org run failed: $(cat "$OUT/stderr")"
+STUB_REPO=acme-org/app STUB_OWNER_TYPE=Organization \
+  run "$(printf '2\ntok-123\n')" --org acme-org --name my-agent || fail "org run failed: $(cat "$OUT/stderr")"
 [[ "$(cat "$OUT/secret.CLAUDE_CODE_OAUTH_TOKEN")" == "tok-123" ]] || fail "subscription token"
 [[ ! -e "$OUT/secret.ANTHROPIC_API_KEY" ]] || fail "API key stored for a subscription"
 grep -qF 'claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}' \
@@ -213,7 +217,7 @@ grep -qF 'claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}' \
 [[ "$(manifest | jq -r .name)" == "my-agent" ]] || fail "--name not in the manifest"
 
 # --- Long owner: the default name is cut to GitHub's 34 characters -----------------
-STUB_REPO=a-very-long-organisation-name-xyz/app run "$(printf '1\n%s\n' "$KEY")" \
+STUB_REPO=a-very-long-organisation-name-xyz/app STUB_OWNER_TYPE=Organization run "$(printf '1\n%s\n' "$KEY")" \
   || fail "long owner failed: $(cat "$OUT/stderr")"
 name="$(manifest | jq -r .name)"
 (( ${#name} <= 34 )) || fail "long owner: name has ${#name} characters"
@@ -226,6 +230,33 @@ run_paste '  http://127.0.0.1:1/callback?code=c0de42&state=STATE  ' \
 grep -qx 'https://api.github.com/app-manifests/c0de42/conversions' "$OUT/curl.args" || fail "paste: code"
 if run_paste 'http://127.0.0.1:1/callback?code=c0de42&state=0000'; then fail "paste: wrong state accepted"; fi
 if stored_anything; then fail "paste: wrong state stored something"; fi
+
+# --- The app belongs to the account that owns the repo ------------------------------
+# A repo of an organisation, without --org: the app is created there, or it could not be
+# installed on the repo.
+STUB_REPO=acme-org/app STUB_OWNER_TYPE=Organization run "$(printf '1\n%s\n' "$KEY")" \
+  || fail "org repo without --org failed: $(cat "$OUT/stderr")"
+[[ "$(form_action)" =~ ^https://github\.com/organizations/acme-org/settings/apps/new\? ]] \
+  || fail "org repo without --org: app not created in the organisation: $(form_action)"
+STUB_REPO=Acme-Org/app STUB_OWNER_TYPE=Organization run "$(printf '1\n%s\n' "$KEY")" --org acme-org \
+  || fail "--org in another case refused"
+STUB_REPO=acme-org/app STUB_OWNER_TYPE=Organization \
+  refused "--org of another organisation" "$(printf '1\n%s\n' "$KEY")" --org other-org
+[[ ! -e "$OUT/form.html" ]] || fail "--org of another organisation: browser opened"
+refused "--org for a user's repo" "$(printf '1\n%s\n' "$KEY")" --org acme-org
+STUB_REPO=someone-else/app refused "repo of another user" "$(printf '1\n%s\n' "$KEY")"
+[[ ! -e "$OUT/form.html" ]] || fail "repo of another user: browser opened"
+
+# --- The browser gets the form from HOME, and the path is shown --------------------------
+run "$(printf '1\n%s\n' "$KEY")" || fail "form path run failed"
+[[ "$(cat "$OUT/form.path")" == "$T"/maintenance-agent-setup.*/form.html ]] \
+  || fail "form not below HOME: $(cat "$OUT/form.path")"
+grep -qF "file://$(cat "$OUT/form.path")" "$OUT/stderr" || fail "path of the form not shown"
+
+# --- nc listens, but the redirect never reaches it: the pasted address works all the same -----
+PASTE_NC=silent run_paste 'http://127.0.0.1:1/callback?code=c0de42&state=STATE' \
+  || fail "paste while nc listens: $(cat "$OUT/stderr")"
+[[ "$(cat "$OUT/secret.ANTHROPIC_API_KEY")" == "$KEY" ]] || fail "paste while nc listens: key"
 
 # --- Refusals before anything is created --------------------------------------------
 refused "bad name" "1\nx\n" --name 'x;rm'
@@ -261,7 +292,8 @@ no_leaks
 # --- Failures after the app exists ------------------------------------------------------
 STUB_CURL_FAIL=1 refused "exchange fails" "$(printf '1\n%s\n' "$KEY")"
 grep -qF "https://github.com/settings/apps" "$OUT/stderr" || fail "exchange fails: app page not named"
-STUB_CURL_FAIL=1 refused "exchange fails, org" "$(printf '1\n%s\n' "$KEY")" --org acme-org
+STUB_CURL_FAIL=1 STUB_REPO=acme-org/app STUB_OWNER_TYPE=Organization \
+  refused "exchange fails, org" "$(printf '1\n%s\n' "$KEY")" --org acme-org
 grep -qF "https://github.com/organizations/acme-org/settings/apps" "$OUT/stderr" \
   || fail "exchange fails, org: app page not named"
 if STUB_SECRET_FAIL=MAINT_APP_PRIVATE_KEY run "$(printf '1\n%s\n' "$KEY")"; then

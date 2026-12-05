@@ -49,7 +49,27 @@ repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null)" \
   || die "this directory is not a clone of a GitHub repo"
 [[ "$repo" == */* ]] || die "gh names no repo for this directory"
 top="$(git rev-parse --show-toplevel 2>/dev/null)" || die "this directory is not a git repo"
-owner="${org:-${repo%%/*}}"
+
+# A private app can only be installed on the account that owns it, so it has to belong to the
+# owner of the repo: the organisation, or the user gh is logged in as.
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+repo_owner="${repo%%/*}"
+owner_type="$(gh api "users/$repo_owner" --jq .type 2>/dev/null)" \
+  || die "cannot look up the owner of $repo"
+if [[ "$owner_type" == "Organization" ]]; then
+  if [[ -z "$org" ]]; then
+    org="$repo_owner"
+  elif [[ "$(lower "$org")" != "$(lower "$repo_owner")" ]]; then
+    die "--org $org: $repo belongs to $repo_owner, and the app has to belong to the same account to be installed there"
+  fi
+else
+  [[ -z "$org" ]] || die "--org: $repo belongs to the user $repo_owner, not to an organisation"
+  me="$(gh api user --jq .login 2>/dev/null)" || die "cannot find out which user gh is logged in as"
+  if [[ "$(lower "$me")" != "$(lower "$repo_owner")" ]]; then
+    die "$repo belongs to $repo_owner, but gh is logged in as $me: a private app can only be installed on the account that owns it"
+  fi
+fi
+owner="${org:-$repo_owner}"
 if [[ -z "$name" ]]; then
   name="maintenance-agent-$owner"
   name="${name:0:34}"
@@ -96,7 +116,8 @@ fi
 # --- Manifest and form -----------------------------------------------------------
 state="$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')"
 port=$((49152 + RANDOM % 16384))
-dir="$(mktemp -d)"
+# Below HOME, not /tmp, and not hidden: browsers installed as snaps see neither /tmp nor dotfiles.
+dir="$(mktemp -d "$HOME/maintenance-agent-setup.XXXXXX")" || die "cannot create a directory in $HOME"
 chmod 700 "$dir"
 listener_pid=""
 cleanup() {
@@ -160,39 +181,46 @@ listen() {
 if command -v nc >/dev/null 2>&1; then
   listen &
   listener_pid=$!
-else
-  say "nc is not installed. After 'Create GitHub App' the browser shows an error page:"
-  say "copy its address, it holds the code for this setup."
 fi
 
 say ""
 say "The browser opens GitHub's page for the new app '$name'. Press 'Create GitHub App' there."
+say "If no browser opens, or it shows something else, open this file in one:"
+say "  file://$dir/form.html"
 open_url "$dir/form.html"
+say ""
+say "Waiting for GitHub, up to $TIMEOUT seconds. If the browser shows an error page instead of"
+say "\"Done\" (no nc, a remote machine, a container), paste that page's address here and press Enter."
 
-request_line() { grep -m 1 -E '^GET /callback\?' "$dir/request" 2>/dev/null || true; }
+# Two ways in, whichever comes first: the redirect through nc, or the address typed in. A read
+# that ends without input (timeout, or no more input) is followed by a pause, so that the loop
+# never spins.
+request_line() { grep -m 1 -E '^GET /callback\?[^ ]* HTTP/' "$dir/request" 2>/dev/null || true; }
 line=""
-waited=0
-while [[ -n "$listener_pid" ]]; do
-  line="$(request_line)"
-  if [[ -n "$line" ]]; then break; fi
-  if ! kill -0 "$listener_pid" 2>/dev/null; then
+start=$SECONDS
+while :; do
+  if [[ -n "$listener_pid" ]]; then
     line="$(request_line)"
-    listener_pid=""
-    if [[ -z "$line" ]]; then
-      say "nc cannot listen on 127.0.0.1:$port. After 'Create GitHub App' the browser shows an"
-      say "error page: copy its address, it holds the code for this setup."
+    if [[ -n "$line" ]]; then break; fi
+    if ! kill -0 "$listener_pid" 2>/dev/null; then
+      listener_pid=""
+      line="$(request_line)"
+      if [[ -n "$line" ]]; then break; fi
     fi
-    break
   fi
-  if [[ "$waited" -ge "$TIMEOUT" ]]; then
+  pasted=""
+  if read -r -t 1 pasted; then
+    if [[ -n "$pasted" ]]; then line="$pasted"; break; fi
+  elif [[ -n "$pasted" ]]; then
+    line="$pasted"
+    break
+  else
+    sleep 1
+  fi
+  if [[ $((SECONDS - start)) -ge "$TIMEOUT" ]]; then
     die "no answer from GitHub within $TIMEOUT seconds. If the app was created all the same, delete it under $apps_page and start again"
   fi
-  sleep 1
-  waited=$((waited + 1))
 done
-if [[ -z "$line" ]]; then
-  read -r -p "Address from the browser's address bar: " line || die "no address"
-fi
 
 re_code='[?&]code=([A-Za-z0-9]+)([&[:space:]]|$)'
 re_state='[?&]state=([A-Za-z0-9]+)([&[:space:]]|$)'
