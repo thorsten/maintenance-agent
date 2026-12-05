@@ -15,7 +15,7 @@ set -euo pipefail
 
 # The release this script belongs to: the workflow file uses the action of this release.
 # scripts/release.sh raises it.
-RELEASE=v0.10.0
+RELEASE=v0.11.0
 SITE=https://thorsten.github.io/maintenance-agent/
 # Seconds to wait for GitHub's redirect.
 TIMEOUT="${SETUP_TIMEOUT:-600}"

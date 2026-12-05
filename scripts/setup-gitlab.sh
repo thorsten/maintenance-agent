@@ -13,7 +13,7 @@ set -euo pipefail
 
 # The release this script belongs to: the include names the template of this release.
 # scripts/release.sh raises it.
-RELEASE=v0.10.0
+RELEASE=v0.11.0
 TEMPLATE="https://raw.githubusercontent.com/thorsten/maintenance-agent/$RELEASE/gitlab/maintenance-agent.yml"
 # Seconds to wait for the first run.
 TIMEOUT="${SETUP_TIMEOUT:-1800}"

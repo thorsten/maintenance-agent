@@ -5,6 +5,13 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.11.0 (2026-12-05)
+
+### Features
+
+- **setup:** set up gitlab with one script (410bfd4)
+- run renovate from the templates for gitlab and azure devops (909d581)
+
 ## 0.10.0 (2026-12-05)
 
 ### Features
