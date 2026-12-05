@@ -126,8 +126,11 @@ AGENT_NETWORK="${AGENT_NETWORK:-}"
 # else of the orchestrator's environment reaches it.
 AGENT_ENV="${AGENT_ENV:-ANTHROPIC_API_KEY,ANTHROPIC_AUTH_TOKEN,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_BASE_URL,ANTHROPIC_MODEL}"
 
-# The agent process does not see these variables.
-SECRET_VARS=(GITHUB_TOKEN GITLAB_TOKEN AZURE_DEVOPS_PAT RENOVATE_TOKEN GITHUB_COM_TOKEN)
+# The agent process does not see these variables: the platform tokens, the names the pipelines
+# store them under, and the tokens GitLab puts into the environment of every job.
+SECRET_VARS=(GITHUB_TOKEN GITLAB_TOKEN AZURE_DEVOPS_PAT RENOVATE_TOKEN GITHUB_COM_TOKEN
+  MAINT_GITLAB_TOKEN MAINT_AZURE_PAT CI_JOB_TOKEN CI_REGISTRY_PASSWORD
+  CI_DEPENDENCY_PROXY_PASSWORD CI_DEPLOY_PASSWORD)
 
 AGENT_ENV_VARS=()
 while IFS= read -r v; do

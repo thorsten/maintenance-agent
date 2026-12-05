@@ -60,7 +60,7 @@ echo call >>"$STUB_CALLS"
 [[ -z "${STUB_PROMPT:-}" ]] || printf '%s\n' "$2" >"$STUB_PROMPT"
 [[ -z "${STUB_EXIT:-}" ]] || exit "$STUB_EXIT"
 # Must not see any platform tokens.
-if [[ -n "${GITHUB_TOKEN:-}${GITLAB_TOKEN:-}${AZURE_DEVOPS_PAT:-}" ]]; then
+if [[ -n "${GITHUB_TOKEN:-}${GITLAB_TOKEN:-}${AZURE_DEVOPS_PAT:-}${MAINT_GITLAB_TOKEN:-}${MAINT_AZURE_PAT:-}${CI_JOB_TOKEN:-}${CI_REGISTRY_PASSWORD:-}" ]]; then
   echo "token visible in the agent process" >&2; exit 97
 fi
 [[ -z "${STUB_ENV:-}" ]] || env >"$STUB_ENV"
@@ -92,6 +92,7 @@ run() { # extra variables are passed in the environment of the caller, options a
   PLATFORM=mock ADAPTER_FILE="$ROOT/tests/mock-adapter.sh" \
   MOCK_CANDIDATES="${CANDIDATES:-$T/candidates.jsonl}" \
   WORKDIR="$T/work" GITHUB_TOKEN=secret ENV_FILE="${ENV_FILE-}" \
+  MAINT_GITLAB_TOKEN=secret MAINT_AZURE_PAT=secret CI_JOB_TOKEN=secret CI_REGISTRY_PASSWORD=secret \
     "$ROOT/bin/run.sh" "$@"
 }
 g() { git -C "$T/origin.git" "$@"; }
