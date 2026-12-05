@@ -100,6 +100,13 @@ for file in README.md site/index.html; do
   [[ "$refs" == "setup-github.sh?ref=v0.1.0" ]] || fail "$file: setup command not raised: $refs"
 done
 g show --stat --format= HEAD | grep -q "scripts/setup-github.sh" || fail "setup script not in the release commit"
+grep -qx 'RELEASE=v0.1.0' "$R/scripts/setup-gitlab.sh" || fail "GitLab setup script: RELEASE not raised"
+[[ -x "$R/scripts/setup-gitlab.sh" ]] || fail "GitLab setup script: no longer executable"
+g show --stat --format= HEAD | grep -q "scripts/setup-gitlab.sh" || fail "GitLab setup script not in the release commit"
+for file in README.md site/index.html; do
+  refs="$(grep -o 'maintenance-agent/v[0-9][0-9.]*/scripts/setup-gitlab.sh' "$R/$file" | sort -u)"
+  [[ "$refs" == "maintenance-agent/v0.1.0/scripts/setup-gitlab.sh" ]] || fail "$file: GitLab setup command not raised: $refs"
+done
 
 # The pipeline templates run the image of the new release, and the include names its tag.
 for file in gitlab/maintenance-agent.yml azure/maintenance-agent.yml; do
@@ -133,6 +140,7 @@ release 0.1.1 2>/dev/null
 grep -q 'id="release">Version 0.1.1, released on ' "$R/site/index.html" || fail "website: second release not shown"
 grep -q 'maintenance-agent@v0.1.0' "$R/README.md" "$R/site/index.html" && fail "examples: second release not raised"
 grep -qx 'RELEASE=v0.1.1' "$R/scripts/setup-github.sh" || fail "setup script: second release not raised"
+grep -qx 'RELEASE=v0.1.1' "$R/scripts/setup-gitlab.sh" || fail "GitLab setup script: second release not raised"
 grep -q 'maintenance-agent:0.1.0\|maintenance-agent/v0.1.0/' "$R/gitlab/maintenance-agent.yml" \
   "$R/azure/maintenance-agent.yml" "$R/README.md" && fail "templates: second release not raised"
 [[ "$(grep -c '^## ' "$R/CHANGELOG.md")" == "2" ]] || fail "changelog: section count"

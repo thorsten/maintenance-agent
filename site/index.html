@@ -199,7 +199,14 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
         <button type="button" class="copy" data-copy="image-dry-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
-      <p class="text">With a clone of the repository the same options go to <code>bin/run.sh</code>, which needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. For a nightly run on GitLab, include the template in the <code>.gitlab-ci.yml</code> of any project; on Azure DevOps, copy <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/maintenance-agent.yml"><code>azure/maintenance-agent.yml</code></a> and, for Renovate, <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/renovate.yml"><code>azure/renovate.yml</code></a> into any repository. They run the published images and only list until the variable <code>MAINT_MODE</code> says <code>dry-run</code> or <code>live</code>:</p>
+      <p class="text">With a clone of the repository the same options go to <code>bin/run.sh</code>, which needs <code>git</code>, <code>curl</code>, <code>jq</code> and the Claude Code CLI. For a nightly run on GitLab, include the template in the <code>.gitlab-ci.yml</code> of any project; on Azure DevOps, copy <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/maintenance-agent.yml"><code>azure/maintenance-agent.yml</code></a> and, for Renovate, <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/renovate.yml"><code>azure/renovate.yml</code></a> into any repository. They run the published images and only list until the variable <code>MAINT_MODE</code> says <code>dry-run</code> or <code>live</code>.</p>
+      <p class="text">On GitLab one script does it all, with <a href="https://gitlab.com/gitlab-org/cli">glab</a> logged in, in a clone of the project: it creates the token, stores the variables, adds the include and creates the schedules, for the agent and, if you want, for Renovate.</p>
+      <div class="command">
+        <pre><code id="gitlab-setup-command">bash &lt;(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.10.0/scripts/setup-gitlab.sh)</code></pre>
+        <button type="button" class="copy" data-copy="gitlab-setup-command" hidden>Copy</button>
+        <span class="copy-status" role="status"></span>
+      </div>
+      <p class="text">Or include the template by hand:</p>
       <div class="command">
         <pre><code id="gitlab-include">include:
   - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.10.0/gitlab/maintenance-agent.yml'</code></pre>

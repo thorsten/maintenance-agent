@@ -24,6 +24,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 | `bin/run.sh` | Orchestrator, platform-neutral |
 | `action.yml`, `scripts/action.sh` | GitHub Action for other repos and the run behind it |
 | `scripts/setup-github.sh`, `tests/setup.sh` | Sets up the GitHub Action in a repo: app, values, workflow file; and its test with stubs |
+| `scripts/setup-gitlab.sh`, `tests/setup-gitlab.sh` | Sets up the GitLab template in a project: token, variables, include, schedules; and its test with stubs |
 | `renovate/config.json` | Shared Renovate rules, also carried by the templates for GitLab and Azure DevOps |
 | `prompts/maintain.md` | Generic task for the agent |
 | `adapters/{github,gitlab,azure}.sh` | List PRs, comment, label, Git auth |
@@ -96,6 +97,14 @@ The [GitHub Action](#github-action) needs three values in the repo that runs it:
 A copy of this repo is only needed to change the prompt or the adapters, or to run Renovate with the rules in `renovate/config.json`; its workflows then use the same variable and secrets.
 
 **GitLab**
+
+**Quickest way: the setup script.** In a clone of the project that will run the agent, with [glab](https://gitlab.com/gitlab-org/cli) logged in:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.10.0/scripts/setup-gitlab.sh)
+```
+
+It asks for the model access and whether Renovate should run from this project too, creates a group access token (it needs the Owner role in the group, and on gitlab.com the Premium tier; otherwise you paste a token), stores it and the model access as masked CI/CD variables, adds the include below to `.gitlab-ci.yml` and creates the pipeline schedules. At the end it asks whether to commit and push `.gitlab-ci.yml` and start a first run that only lists. The steps below do the same by hand.
 
 Without a copy of this repo: include the template in the `.gitlab-ci.yml` of any project. It runs the published image of its release, and Renovate with the rules of `renovate/config.json`.
 

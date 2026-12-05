@@ -1,0 +1,11 @@
+{
+  "id": 42,
+  "path_with_namespace": "acme/app",
+  "web_url": "https://gitlab.example/acme/app",
+  "default_branch": "main",
+  "namespace": {
+    "id": 7,
+    "kind": "group",
+    "full_path": "acme"
+  }
+}

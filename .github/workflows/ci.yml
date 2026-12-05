@@ -57,6 +57,9 @@ jobs:
       - name: Templates test
         run: bash tests/templates.sh
 
+      - name: Setup GitLab test
+        run: bash tests/setup-gitlab.sh
+
   commits:
     name: Commit messages
     runs-on: ubuntu-24.04

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Cuts a release: runs the checks, sets VERSION, writes the section in CHANGELOG.md from the
 # commit messages since the last tag, puts version and date on the website (site/index.html),
-# raises the version in the workflow examples and the setup command of README and website, in
-# scripts/setup-github.sh and in the pipeline templates for GitLab and Azure DevOps, commits and
-# tags. It does not push.
+# raises the version in the workflow examples and the setup commands of README and website, in
+# the setup scripts and in the pipeline templates for GitLab and Azure DevOps, commits and tags. It
+# does not push.
 #
 # Usage: scripts/release.sh [--dry-run] <version>     e.g. scripts/release.sh 0.2.0
 #   --dry-run   print the changelog section and change nothing
@@ -147,13 +147,15 @@ for file in "${TEMPLATES[@]}"; do
   cat "$tmp" >"$file"
 done
 
-# The setup script writes workflow files with the action of its own release. "cat >" keeps the
-# file's executable bit.
-SETUP=scripts/setup-github.sh
-sed -E "s/^RELEASE=v[0-9]+\.[0-9]+\.[0-9]+$/RELEASE=v$version/" "$SETUP" >"$tmp"
-cat "$tmp" >"$SETUP"
+# The setup scripts write workflow files and includes of their own release. "cat >" keeps the
+# files' executable bit.
+SETUPS=(scripts/setup-github.sh scripts/setup-gitlab.sh)
+for file in "${SETUPS[@]}"; do
+  sed -E "s/^RELEASE=v[0-9]+\.[0-9]+\.[0-9]+$/RELEASE=v$version/" "$file" >"$tmp"
+  cat "$tmp" >"$file"
+done
 
-git add VERSION CHANGELOG.md README.md "$SITE" "$SETUP" "${TEMPLATES[@]}"
+git add VERSION CHANGELOG.md README.md "$SITE" "${SETUPS[@]}" "${TEMPLATES[@]}"
 git commit --quiet -m "chore(release): $version"
 git tag -a "v$version" -m "v$version"
 

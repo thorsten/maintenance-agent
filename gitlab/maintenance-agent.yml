@@ -4,7 +4,8 @@
 #   include:
 #     - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.10.0/gitlab/maintenance-agent.yml'
 #
-# CI/CD variables of that project (masked): MAINT_GITLAB_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, optionally MAINT_GROUP. Then
+# scripts/setup-gitlab.sh does all of the following. CI/CD variables of that project (masked):
+# MAINT_GITLAB_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, optionally MAINT_GROUP. Then
 # pipeline schedules with the variable MAINT_TASK: "renovate" (e.g. 01:17) opens the update merge
 # requests, "agent" (e.g. 04:17, once their pipelines have finished) repairs them. A pipeline
 # started by hand with that variable runs as well. Leave out the Renovate schedule if Renovate
