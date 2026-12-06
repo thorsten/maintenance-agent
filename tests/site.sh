@@ -27,6 +27,12 @@ problems() {
     grep -noE '<(script|img|link|iframe|source|video|audio|object|embed)[^>]* (src|href)="(https?:)?//[^"]*"' \
       "$page" | sed "s|^|$name: external resource: |" || true
 
+    # External links open in a new tab, without handing the new page a reference to this one.
+    grep -noE '<a [^>]*href="(https?:)?//[^>]*>' "$page" | grep -v ' target="_blank"' \
+      | sed "s|^|$name: external link without target=\"_blank\": |" || true
+    grep -noE '<a [^>]* target="_blank"[^>]*>' "$page" | grep -vE ' rel="([^"]* )?noopener( [^"]*)?"' \
+      | sed "s|^|$name: new tab without rel=\"noopener\": |" || true
+
     # Every page carries the same policy.
     csp="$(grep -o '<meta http-equiv="Content-Security-Policy" content="[^"]*"' "$page" || true)"
     [[ -n "$csp" ]] || echo "$name: no content security policy"
@@ -111,6 +117,9 @@ broken "event handler" "event handler" 's|<button type="button" class="icon-butt
 broken "external script" "external resource" 's|<script src="theme.js">|<script src="https://example.com/theme.js">|'
 broken "external image" "external resource" 's|<img src="assets/icon.svg"|<img src="//example.com/icon.svg"|'
 broken "external style" "external resource" 's|^body {|@import url("https://example.com/x.css"); body {|' style.css
+broken "external link in the same tab" "external link without target" 's|<a href="https://cli.github.com" target="_blank"|<a href="https://cli.github.com"|'
+broken "external link in the same tab on another page" "legal.html: external link without target" 's|privacy-statement" target="_blank"|privacy-statement"|' legal.html
+broken "new tab without noopener" "new tab without rel" 's|<a href="https://cli.github.com" target="_blank" rel="noopener"|<a href="https://cli.github.com" target="_blank"|'
 broken "differing policy" "content security policy differs" "s|form-action 'none'|form-action 'self'|" legal.html
 broken "duplicate id" "duplicate id" 's|<h2 id="setup">|<h2 id="release">|'
 broken "missing file" "link to a missing file" 's|href="legal.html"|href="legal2.html"|'
