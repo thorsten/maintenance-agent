@@ -43,7 +43,7 @@ There is at most one agent run per PR: if the last commit is already from the ag
 
 ## Setup
 
-**Image.** Every release is published as a Docker image for amd64 and arm64: `ghcr.io/thorsten/maintenance-agent`. It holds the orchestrator, the Claude Code CLI and the toolchains, so a setup can be checked without cloning this repo. Put the variables from [`.env.example`](.env.example) into a file `.env`, then:
+**Image.** Every release is published as a Docker image for amd64 and arm64: `ghcr.io/thorsten/maintenance-agent`. It holds the orchestrator, the Claude Code CLI and the toolchains (Node, PHP, Rust), so a setup can be checked without cloning this repo. Put the variables from [`.env.example`](.env.example) into a file `.env`, then:
 
 ```bash
 docker run --rm --env-file .env ghcr.io/thorsten/maintenance-agent --doctor

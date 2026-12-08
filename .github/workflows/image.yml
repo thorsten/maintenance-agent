@@ -41,3 +41,5 @@ jobs:
           docker run --rm maintenance-agent --version
           docker run --rm --entrypoint claude maintenance-agent --version
           docker run --rm --entrypoint composer maintenance-agent --version
+          docker run --rm --entrypoint cargo maintenance-agent --version
+          docker run --rm --entrypoint cargo maintenance-agent clippy --version

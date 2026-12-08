@@ -1,17 +1,27 @@
 # Core image: orchestrator, Claude Code CLI and the common toolchains.
 # Add further runtimes (Python, Go, Java, .NET, another PHP version) here.
 #
-# Base image, Composer and the npm packages are pinned. Renovate raises the pins: the images
-# through its Dockerfile support, the *_VERSION arguments through the "renovate:" comments
-# above them (preset customManagers:dockerfileVersions in renovate.json).
+# Base image, Composer, the Rust image and the npm packages are pinned. Renovate raises the pins:
+# the images through its Dockerfile support, the *_VERSION arguments through the "renovate:"
+# comments above them (preset customManagers:dockerfileVersions in renovate.json).
+
+# Rust comes from the official image, which ships the minimal profile: add what CI jobs commonly
+# run. Both directories stay writable for every user, as the official image has them: cargo
+# fills its registry cache there, and rustup fetches a toolchain a rust-toolchain.toml pins.
+FROM rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS rust
+RUN rustup component add clippy rustfmt \
+ && chmod -R a+w /usr/local/rustup /usr/local/cargo
+
 FROM node:26.14.0-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 
 # PHP comes from the Sury repository: Debian bookworm itself only ships 8.2.
 ARG PHP_VERSION=8.5
 
+# build-essential, pkg-config and libssl-dev are for Rust: the linker and the usual -sys crates.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       git curl jq ca-certificates unzip make openssh-client \
+      build-essential pkg-config libssl-dev \
  && curl -fsSLo /tmp/sury-keyring.deb https://packages.sury.org/debsuryorg-archive-keyring.deb \
  && dpkg -i /tmp/sury-keyring.deb \
  && rm /tmp/sury-keyring.deb \
@@ -26,6 +36,12 @@ RUN apt-get update \
 
 # Debian's composer package would pull in the distribution's PHP again.
 COPY --from=composer:2.11.3@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 /usr/bin/composer /usr/local/bin/composer
+
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH
 
 # Node no longer bundles Corepack (removed in Node 25), so install it from npm.
 # renovate: datasource=npm depName=corepack

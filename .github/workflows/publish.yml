@@ -104,6 +104,8 @@ jobs:
             || { echo "the image does not report version $VERSION" >&2; exit 1; }
           docker run --rm --entrypoint claude maintenance-agent:check --version
           docker run --rm --entrypoint composer maintenance-agent:check --version
+          docker run --rm --entrypoint cargo maintenance-agent:check --version
+          docker run --rm --entrypoint cargo maintenance-agent:check clippy --version
 
           # The same build again, from the builder's cache, pushed without a tag. The manifest
           # job gives the tags, so a release that built on one architecture only gets none.
