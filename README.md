@@ -56,7 +56,7 @@ Every [option](#command-line) works the same way, e.g. `--list` instead of `--do
 **Quickest way: the setup script.** In a clone of the repo that will run the agent, with the [GitHub CLI](https://cli.github.com) logged in:
 
 ```bash
-bash <(gh api -H 'Accept: application/vnd.github.raw' 'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.11.0')
+bash <(gh api -H 'Accept: application/vnd.github.raw' 'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.12.0')
 ```
 
 For an organisation add `--org NAME` at the end, for another app name `--name NAME`. To read the script first, save it instead: replace `bash <(…)` with `… > setup-github.sh`, then run `bash setup-github.sh`.
@@ -101,7 +101,7 @@ A copy of this repo is only needed to change the prompt or the adapters, or to r
 **Quickest way: the setup script.** In a clone of the project that will run the agent, with [glab](https://gitlab.com/gitlab-org/cli) logged in:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/scripts/setup-gitlab.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/scripts/setup-gitlab.sh)
 ```
 
 It asks for the model access and whether Renovate should run from this project too, creates a group access token (it needs the Owner role in the group, and on gitlab.com the Premium tier; otherwise you paste a token), stores it and the model access as masked CI/CD variables, adds the include below to `.gitlab-ci.yml` and creates the pipeline schedules. At the end it asks whether to commit and push `.gitlab-ci.yml` and start a first run that only lists. The steps below do the same by hand.
@@ -110,7 +110,7 @@ Without a copy of this repo: include the template in the `.gitlab-ci.yml` of any
 
 ```yaml
 include:
-  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/gitlab/maintenance-agent.yml'
+  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/gitlab/maintenance-agent.yml'
 ```
 
 - Group access token (role Developer, scopes `api`, `write_repository`) as the masked CI/CD variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) and optionally `MAINT_GROUP`.
@@ -192,7 +192,7 @@ jobs:
     # The app token is valid for one hour; the run has to finish before that.
     timeout-minutes: 55
     steps:
-      - uses: thorsten/maintenance-agent@v0.11.0
+      - uses: thorsten/maintenance-agent@v0.12.0
         with:
           app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
@@ -221,7 +221,7 @@ The action creates the token of the GitHub App, pulls the Docker image published
 **Further settings.** Every other [setting](#configuration) is an environment variable on the step:
 
 ```yaml
-      - uses: thorsten/maintenance-agent@v0.11.0
+      - uses: thorsten/maintenance-agent@v0.12.0
         env:
           REPORT_LANGUAGE: German
           MAX_TURNS: '60'

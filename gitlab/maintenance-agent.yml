@@ -2,7 +2,7 @@
 # .gitlab-ci.yml of any project:
 #
 #   include:
-#     - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/gitlab/maintenance-agent.yml'
+#     - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/gitlab/maintenance-agent.yml'
 #
 # scripts/setup-gitlab.sh does all of the following. CI/CD variables of that project (masked):
 # MAINT_GITLAB_TOKEN, ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, optionally MAINT_GROUP. Then
@@ -23,7 +23,7 @@
 maintenance-agent:
   stage: test
   image:
-    name: ghcr.io/thorsten/maintenance-agent:0.11.0
+    name: ghcr.io/thorsten/maintenance-agent:0.12.0
     entrypoint: ['']
   rules:
     - if: $MAINT_TASK == "agent" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web")

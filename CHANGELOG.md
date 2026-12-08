@@ -5,6 +5,13 @@ Notable changes per release. `scripts/release.sh` writes the sections from the c
 [Semantic Versioning](https://semver.org). What counts as a breaking change is listed in the
 [README](README.md#releases).
 
+## 0.12.0 (2026-12-08)
+
+### Features
+
+- **image:** add the rust toolchain (369e267)
+- **renovate:** merge cargo dev dependencies up to minor without review (b8f9965)
+
 ## 0.11.0 (2026-12-05)
 
 ### Features

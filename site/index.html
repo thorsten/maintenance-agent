@@ -34,7 +34,7 @@
       <p class="lead">Maintenance Agent picks up the Renovate and Dependabot pull requests that have a merge conflict or a red CI, across your GitHub, GitLab and Azure DevOps repositories. Claude Code rebases them, adapts the code and runs the checks. You review and merge. The agent never merges.</p>
       <p><a class="button" href="#setup">Read the setup guide</a></p>
       <p class="note">Runs as a scheduled pipeline on <a href="#setup">GitHub Actions</a>, <a href="#setup-gitlab">GitLab CI</a> or <a href="#setup-azure">Azure Pipelines</a>. Early version: the first run belongs in dry-run mode.</p>
-      <p class="note" id="release">Version 0.11.0, released on <time datetime="2026-12-05">5 December 2026</time>. <a href="https://github.com/thorsten/maintenance-agent/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a></p>
+      <p class="note" id="release">Version 0.12.0, released on <time datetime="2026-12-08">8 December 2026</time>. <a href="https://github.com/thorsten/maintenance-agent/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a></p>
 
       <div class="samples">
         <figure>
@@ -127,7 +127,7 @@
       <p class="text">In a clone of the repository that will run the agent, with the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> logged in, one script does the setup. It asks for the model access, opens GitHub's page for a new app with everything filled in, stores the values in the repository, writes the workflow file and opens the page that installs the app. To read it first, save it with <code>&gt; setup-github.sh</code> instead of running it:</p>
       <div class="command">
         <pre><code id="setup-script-command">bash &lt;(gh api -H 'Accept: application/vnd.github.raw' \
-  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.11.0')</code></pre>
+  'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.12.0')</code></pre>
         <button type="button" class="copy" data-copy="setup-script-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
@@ -155,7 +155,7 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
       <h2 id="setup-gitlab">Set it up on GitLab</h2>
       <p class="text">In a clone of the project that will run the agent, with <a href="https://gitlab.com/gitlab-org/cli" target="_blank" rel="noopener">glab</a> logged in, one script does the setup. It asks for the model access and whether Renovate should run from this project too, creates a group access token, stores it and the model access as masked CI/CD variables, adds the include of the template to <code>.gitlab-ci.yml</code> and creates the pipeline schedules. To read it first, save it with <code>&gt; setup-gitlab.sh</code> instead of running it:</p>
       <div class="command">
-        <pre><code id="gitlab-setup-command">bash &lt;(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/scripts/setup-gitlab.sh)</code></pre>
+        <pre><code id="gitlab-setup-command">bash &lt;(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/scripts/setup-gitlab.sh)</code></pre>
         <button type="button" class="copy" data-copy="gitlab-setup-command" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
@@ -169,7 +169,7 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
       </ol>
       <div class="command">
         <pre><code id="gitlab-include">include:
-  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.11.0/gitlab/maintenance-agent.yml'</code></pre>
+  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/gitlab/maintenance-agent.yml'</code></pre>
         <button type="button" class="copy" data-copy="gitlab-include" hidden>Copy</button>
         <span class="copy-status" role="status"></span>
       </div>
@@ -193,7 +193,7 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
       <h2>Try it</h2>
       <p class="text">On GitHub there is nothing to clone or install. One step in a workflow of your own creates the token of your GitHub App and runs the agent in the published image. The three values it needs are the ones from the <a href="#setup">setup</a> above. Start with <code>list-only</code>: it shows which pull requests would be processed, starts no agent and costs nothing:</p>
       <div class="command">
-        <pre><code id="action-list-command">- uses: thorsten/maintenance-agent@v0.11.0
+        <pre><code id="action-list-command">- uses: thorsten/maintenance-agent@v0.12.0
   with:
     app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
     app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
@@ -204,7 +204,7 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
       </div>
       <p class="text">Then let the agent work on one pull request without pushing, commenting or labelling. This starts Claude Code and costs money:</p>
       <div class="command">
-        <pre><code id="action-dry-command">- uses: thorsten/maintenance-agent@v0.11.0
+        <pre><code id="action-dry-command">- uses: thorsten/maintenance-agent@v0.12.0
   with:
     app-client-id: ${{ vars.MAINT_APP_CLIENT_ID }}
     app-private-key: ${{ secrets.MAINT_APP_PRIVATE_KEY }}
