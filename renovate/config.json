@@ -22,7 +22,7 @@
     },
     {
       "description": "Merge dev dependencies up to minor without review",
-      "matchDepTypes": ["devDependencies", "require-dev"],
+      "matchDepTypes": ["devDependencies", "require-dev", "dev-dependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true
     }

@@ -84,7 +84,8 @@ maintenance-agent-renovate:
             "description": "Merge dev dependencies up to minor without review",
             "matchDepTypes": [
               "devDependencies",
-              "require-dev"
+              "require-dev",
+              "dev-dependencies"
             ],
             "matchUpdateTypes": [
               "minor",
