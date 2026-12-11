@@ -250,6 +250,68 @@ grep -qF 'claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}' \
   || fail "org form action: $(form_action)"
 [[ "$(manifest | jq -r .name)" == "my-agent" ]] || fail "--name not in the manifest"
 
+# --- Gateway with an API key: store its URL/model and reuse the action input -------------
+run "$(printf '3\nhttps://litellm.example\nteam/model-id\n1\n%s\n' "$KEY")" \
+  || fail "gateway API-key run failed: $(cat "$OUT/stderr")"
+[[ "$(cat "$OUT/secret.ANTHROPIC_API_KEY")" == "$KEY" ]] || fail "gateway API key not stored"
+[[ "$(cat "$OUT/variable.ANTHROPIC_BASE_URL")" == "https://litellm.example" ]] || fail "gateway URL not stored as a variable"
+[[ "$(cat "$OUT/variable.ANTHROPIC_MODEL")" == "team/model-id" ]] || fail "gateway model not stored as a variable"
+wf="$W/.github/workflows/maintenance-agent.yml"
+grep -qF 'anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}' "$wf" || fail "gateway API key does not use the action input"
+grep -qF 'ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}' "$wf" || fail "gateway URL reference missing"
+grep -qF 'ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}' "$wf" || fail "gateway model reference missing"
+if grep -qF 'ANTHROPIC_AUTH_TOKEN:' "$wf"; then fail "API-key gateway workflow has bearer auth"; fi
+no_leaks
+
+# --- Gateway with a bearer token: use env, not the API-key input --------------------
+run "$(printf '3\nhttps://gateway.example\nprovider/model\n2\n%s\n' "$KEY")" \
+  || fail "gateway bearer run failed: $(cat "$OUT/stderr")"
+[[ "$(cat "$OUT/secret.ANTHROPIC_AUTH_TOKEN")" == "$KEY" ]] || fail "gateway bearer token not stored"
+[[ ! -e "$OUT/secret.ANTHROPIC_API_KEY" ]] || fail "bearer gateway stored an API key"
+wf="$W/.github/workflows/maintenance-agent.yml"
+grep -qF 'ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}' "$wf" || fail "bearer token reference missing"
+grep -qF 'ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}' "$wf" || fail "bearer gateway URL reference missing"
+grep -qF 'ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}' "$wf" || fail "bearer gateway model reference missing"
+if grep -qF 'anthropic-api-key:' "$wf"; then fail "bearer gateway workflow uses API-key input"; fi
+no_leaks
+
+# --- Gateway value overwrites are checked before the app is created -------------------
+STUB_VARS=$'ANTHROPIC_BASE_URL\n' refused "gateway variable overwrite, answer no" \
+  "$(printf '3\nhttps://gateway.example\nprovider/model\n1\n%s\nn\n' "$KEY")"
+[[ ! -e "$OUT/form.html" ]] || fail "gateway overwrite refusal: app was created"
+STUB_VARS=$'ANTHROPIC_BASE_URL\nANTHROPIC_MODEL\n' run \
+  "$(printf '3\nhttps://new-gateway.example\nnew/model\n1\n%s\ny\n' "$KEY")" \
+  || fail "gateway overwrite approval failed: $(cat "$OUT/stderr")"
+[[ "$(cat "$OUT/variable.ANTHROPIC_BASE_URL")" == "https://new-gateway.example" ]] || fail "gateway URL not overwritten"
+[[ "$(cat "$OUT/variable.ANTHROPIC_MODEL")" == "new/model" ]] || fail "gateway model not overwritten"
+
+# --- Existing credential conflicts require manual resolution before setup continues -----
+STUB_SECRETS=$'CLAUDE_CODE_OAUTH_TOKEN\n' refused "gateway credential conflict" \
+  "$(printf '3\nhttps://gateway.example\nprovider/model\n1\n%s\n' "$KEY")"
+grep -qF 'remove or resolve them manually' "$OUT/stderr" || fail "credential conflict guidance missing"
+[[ ! -e "$OUT/form.html" ]] || fail "credential conflict: app was created"
+
+# Long existing-name output with an early credential match must still detect conflicts.
+large_existing=""
+for ((i = 0; i < 2000; i++)); do large_existing+="FILLER_$i"$'\n'; done
+large_existing+="CLAUDE_CODE_OAUTH_TOKEN"
+STUB_SECRETS="$large_existing" refused "credential conflict in long list" \
+  "$(printf '3\nhttps://gateway.example\nprovider/model\n1\n%s\n' "$KEY")"
+grep -qF 'CLAUDE_CODE_OAUTH_TOKEN' "$OUT/stderr" || fail "large existing list: credential match was missed"
+
+# --- Empty gateway answers stop before any mutation ------------------------------------
+refused "empty gateway URL" "$(printf '3\n\n')"
+refused "empty gateway model" "$(printf '3\nhttps://gateway.example\n\n')"
+refused "empty gateway credential" "$(printf '3\nhttps://gateway.example\nprovider/model\n2\n\n')"
+
+# --- Existing workflow is preserved and manual gateway changes are explained -------------
+EXISTING_WORKFLOW='# preserved' run \
+  "$(printf '3\nhttps://gateway.example\nprovider/model\n2\n%s\n' "$KEY")" \
+  || fail "gateway with existing workflow failed"
+[[ "$(cat "$W/.github/workflows/maintenance-agent.yml")" == '# preserved' ]] || fail "gateway setup changed existing workflow"
+grep -qF 'add env references for ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL and ANTHROPIC_MODEL' "$OUT/stderr" \
+  || fail "gateway manual workflow instructions missing"
+
 # --- Long owner: the default name is cut to GitHub's 34 characters -----------------
 STUB_REPO=a-very-long-organisation-name-xyz/app STUB_OWNER_TYPE=Organization run "$(printf '1\n%s\n' "$KEY")" \
   || fail "long owner failed: $(cat "$OUT/stderr")"

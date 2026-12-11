@@ -88,11 +88,32 @@ fi
 say "Model access for the agent:"
 say "  1) Anthropic API key (sk-ant-...)"
 say "  2) Token of a Claude Pro or Max subscription, from 'claude setup-token'"
-read -r -p "Choose 1 or 2: " choice || die "no answer"
+say "  3) Anthropic-compatible gateway"
+read -r -p "Choose 1, 2 or 3: " choice || die "no answer"
+model_mode=""
+gateway_url=""
+gateway_model=""
 case "$choice" in
-  1) model_secret=ANTHROPIC_API_KEY; model_input=anthropic-api-key ;;
-  2) model_secret=CLAUDE_CODE_OAUTH_TOKEN; model_input=claude-code-oauth-token ;;
-  *) die "answer 1 or 2" ;;
+  1) model_mode=api; model_secret=ANTHROPIC_API_KEY; model_input=anthropic-api-key ;;
+  2) model_mode=subscription; model_secret=CLAUDE_CODE_OAUTH_TOKEN; model_input=claude-code-oauth-token ;;
+  3)
+    model_mode=gateway
+    model_input=""
+    read -r -p "Gateway base URL: " gateway_url || die "no gateway URL"
+    [[ -n "$gateway_url" ]] || die "gateway URL is empty"
+    read -r -p "Gateway model ID: " gateway_model || die "no gateway model ID"
+    [[ -n "$gateway_model" ]] || die "gateway model ID is empty"
+    say "Gateway credential:"
+    say "  1) API key (x-api-key)"
+    say "  2) Bearer token (Authorization: Bearer)"
+    read -r -p "Choose 1 or 2: " credential_choice || die "no answer"
+    case "$credential_choice" in
+      1) model_secret=ANTHROPIC_API_KEY; model_input=anthropic-api-key ;;
+      2) model_secret=ANTHROPIC_AUTH_TOKEN ;;
+      *) die "answer 1 or 2 for the gateway credential" ;;
+    esac
+    ;;
+  *) die "answer 1, 2 or 3" ;;
 esac
 model_value=""
 read -r -s -p "Value of $model_secret (not shown): " model_value || true
@@ -104,9 +125,21 @@ existing="$({
   gh variable list --repo "$repo" --json name --jq '.[].name'
   gh secret list --repo "$repo" --json name --jq '.[].name'
 } 2>/dev/null)" || die "cannot read the variables and secrets of $repo: you need admin rights there"
+conflicts=""
+for credential in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN; do
+  if [[ "$credential" != "$model_secret" ]] \
+     && printf '%s\n' "$existing" | grep -Fx -- "$credential" >/dev/null; then
+    conflicts="$conflicts $credential"
+  fi
+done
+if [[ -n "$conflicts" ]]; then
+  die "existing model credential(s)$conflicts may conflict with $model_secret; remove or resolve them manually before running"
+fi
+wanted_names=(MAINT_APP_CLIENT_ID MAINT_APP_PRIVATE_KEY "$model_secret")
+if [[ "$model_mode" == "gateway" ]]; then wanted_names+=(ANTHROPIC_BASE_URL ANTHROPIC_MODEL); fi
 taken=""
-for wanted in MAINT_APP_CLIENT_ID MAINT_APP_PRIVATE_KEY "$model_secret"; do
-  if printf '%s\n' "$existing" | grep -qx "$wanted"; then taken="$taken $wanted"; fi
+for wanted in "${wanted_names[@]}"; do
+  if printf '%s\n' "$existing" | grep -Fx -- "$wanted" >/dev/null; then taken="$taken $wanted"; fi
 done
 if [[ -n "$taken" && "$yes" == "0" ]]; then
   answer=""
@@ -258,13 +291,31 @@ printf '%s' "$model_value" | gh secret set "$model_secret" --repo "$repo" >/dev/
   || store_failed "$model_secret"
 stored="$stored $model_secret"
 model_value=""
+if [[ "$model_mode" == "gateway" ]]; then
+  gh variable set ANTHROPIC_BASE_URL --repo "$repo" --body "$gateway_url" >/dev/null \
+    || store_failed ANTHROPIC_BASE_URL
+  stored="$stored ANTHROPIC_BASE_URL"
+  gh variable set ANTHROPIC_MODEL --repo "$repo" --body "$gateway_model" >/dev/null \
+    || store_failed ANTHROPIC_MODEL
+  stored="$stored ANTHROPIC_MODEL"
+fi
 say "Stored in $repo:$stored"
 
 # --- Workflow file ------------------------------------------------------------------
 workflow="$top/.github/workflows/maintenance-agent.yml"
 wrote=0
+workflow_model=""
+if [[ -n "$model_input" ]]; then
+  workflow_model="          $model_input: \${{ secrets.$model_secret }}"
+fi
 if [[ -e "$workflow" ]]; then
-  say "Left $workflow as it is: check that it passes $model_input."
+  if [[ "$model_mode" == "gateway" && "$model_secret" == "ANTHROPIC_AUTH_TOKEN" ]]; then
+    say "Left $workflow as it is: add env references for ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL and ANTHROPIC_MODEL."
+  elif [[ "$model_mode" == "gateway" ]]; then
+    say "Left $workflow as it is: check $model_input and add env references for ANTHROPIC_BASE_URL and ANTHROPIC_MODEL."
+  else
+    say "Left $workflow as it is: check that it passes $model_input."
+  fi
 else
   mkdir -p "$top/.github/workflows"
   cat >"$workflow" <<EOF
@@ -290,10 +341,25 @@ jobs:
     timeout-minutes: 55
     steps:
       - uses: thorsten/maintenance-agent@$RELEASE
+EOF
+  if [[ "$model_mode" == "gateway" ]]; then
+    {
+      printf '        env:\n'
+      if [[ "$model_secret" == "ANTHROPIC_AUTH_TOKEN" ]]; then
+        # shellcheck disable=SC2016
+        printf '          ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}\n'
+      fi
+      # shellcheck disable=SC2016
+      printf '          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}\n'
+      # shellcheck disable=SC2016
+      printf '          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}\n'
+    } >>"$workflow"
+  fi
+  cat >>"$workflow" <<EOF
         with:
           app-client-id: \${{ vars.MAINT_APP_CLIENT_ID }}
           app-private-key: \${{ secrets.MAINT_APP_PRIVATE_KEY }}
-          $model_input: \${{ secrets.$model_secret }}
+$workflow_model
           # The repository variable MAINT_MODE decides what a run does:
           #   unset, or any other value: list the pull requests it would process, start no agent
           #   dry-run: let the agent work, but push, comment and label nothing

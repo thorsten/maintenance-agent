@@ -1,8 +1,9 @@
 # Maintenance agent for Azure DevOps, without a copy of this repo. Copy this file into any repo
 # of your organisation and create a pipeline from it.
 #
-# Pipeline variables: MAINT_AZURE_PAT and ANTHROPIC_API_KEY (secret). Optional, not secret:
-# MAINT_MODE, AZURE_DEVOPS_PROJECT, MAX_PRS, REPORT_LANGUAGE, ONLY_PR.
+# Secret pipeline variables: MAINT_AZURE_PAT, ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN.
+# Optional, not secret: ANTHROPIC_BASE_URL, ANTHROPIC_MODEL, MAINT_MODE,
+# AZURE_DEVOPS_PROJECT, MAX_PRS, REPORT_LANGUAGE, ONLY_PR.
 #
 # MAINT_MODE: unset lists the pull requests it would process and starts no agent, "dry-run" lets
 # the agent work without pushing, commenting or labelling, "live" does all of it.
@@ -12,7 +13,7 @@
 trigger: none
 
 schedules:
-  - cron: '17 4 * * *'
+  - cron: "17 4 * * *"
     displayName: Maintenance agent nightly
     branches:
       include: [main]
@@ -28,8 +29,12 @@ steps:
   # Azure puts non-secret variables into the environment by itself; "-e NAME" passes one only if
   # it is set. Secret variables come in through "env" below.
   - script: |
+      for name in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL; do
+        expected='$('"$name"')'
+        if [[ "${!name:-}" == "$expected" ]]; then unset "$name"; fi
+      done
       docker run --rm \
-        -e PLATFORM -e AZURE_DEVOPS_URL -e AZURE_DEVOPS_PAT -e ANTHROPIC_API_KEY \
+        -e PLATFORM -e AZURE_DEVOPS_URL -e AZURE_DEVOPS_PAT -e ANTHROPIC_API_KEY -e ANTHROPIC_AUTH_TOKEN -e ANTHROPIC_BASE_URL -e ANTHROPIC_MODEL \
         -e AZURE_DEVOPS_PROJECT -e MAX_PRS -e REPORT_LANGUAGE -e ONLY_PR \
         -e MAINT_MODE="${MAINT_MODE:-list}" \
         ghcr.io/thorsten/maintenance-agent:0.12.0
@@ -40,3 +45,6 @@ steps:
       AZURE_DEVOPS_URL: $(System.CollectionUri)
       AZURE_DEVOPS_PAT: $(MAINT_AZURE_PAT)
       ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+      ANTHROPIC_AUTH_TOKEN: $(ANTHROPIC_AUTH_TOKEN)
+      ANTHROPIC_BASE_URL: $(ANTHROPIC_BASE_URL)
+      ANTHROPIC_MODEL: $(ANTHROPIC_MODEL)
