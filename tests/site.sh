@@ -78,6 +78,10 @@ problems() {
   grep -o 'setup-github.sh?ref=v[0-9][0-9.]*' "$dir/index.html" | grep -v "?ref=v$version\$" \
     | sed "s|^|index.html: setup command with another version: |" || true
 
+  # Gateway setup must warn that API compatibility does not guarantee tool-use compatibility.
+  grep -qF 'An Anthropic-compatible API shape does not guarantee tool-use compatibility;' \
+    "$dir/index.html" || echo "index.html: no gateway compatibility warning"
+
   # The flow graphic: four steps in order, the third one forks into a push and needs-human.
   local flow
   flow="$(awk '/<ol class="flow"/ {on=1} on {print} on && /<\/ol>/ {exit}' "$dir/index.html")"
@@ -128,6 +132,7 @@ broken "missing anchor on another page" "missing anchor: legal.html#privacy" 's|
 broken "wrong release" "does not name version" "s|>Version $version,|>Version 0.0.0,|"
 broken "old example version" "workflow example with another version" "s|maintenance-agent@v$version|maintenance-agent@v0.0.1|"
 broken "old setup command" "setup command with another version" "s|setup-github.sh?ref=v$version|setup-github.sh?ref=v0.0.1|"
+broken "missing gateway compatibility warning" "no gateway compatibility warning" 's|An Anthropic-compatible API shape does not guarantee tool-use compatibility|Gateway behavior depends on your setup|'
 broken "no flow" "no flow graphic" 's|<ol class="flow"|<ol class="steps"|'
 broken "flow without fork" "flow has no fork" 's|class="flow-fork"|class="flow-split"|'
 broken "flow without needs-human exit" "no needs-human exit" 's|flow-step flow-stuck|flow-step flow-other|'

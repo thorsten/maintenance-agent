@@ -13,7 +13,7 @@ With Renovate, the maintained repos do not need a file of their own. Dependabot 
 3. Per PR: clone, fetch the output of the failed CI jobs, start Claude Code headless with `prompts/maintain.md`. The agent rebases, regenerates lockfiles, adapts code and runs the checks that the repo's CI prescribes.
 4. The orchestrator fetches the agent's commits into a repository of its own, pushes them from there and posts its report as a comment on the PR. If the agent gets stuck, the PR gets the label `needs-human` instead of a push. Every PR the agent worked on gets the label `maintenance-agent`.
 
-Every run ends with a summary table (PR, outcome, turns, cost) in the log; on GitHub it also appears as the job summary. `ONLY_PR` targets a single PR, for example via the inputs of a manual workflow run. It does not override the other rules: a PR with the label `needs-human` or without conflict and red CI is still skipped.
+Every run ends with a summary table (PR, outcome, turns, estimated CLI cost) in the log; on GitHub it also appears as the job summary. `ONLY_PR` targets a single PR, for example via the inputs of a manual workflow run. It does not override the other rules: a PR with the label `needs-human` or without conflict and red CI is still skipped.
 
 There is at most one agent run per PR: if the last commit is already from the agent and CI is still red, the PR is only labelled.
 
@@ -61,7 +61,7 @@ bash <(gh api -H 'Accept: application/vnd.github.raw' 'repos/thorsten/maintenanc
 
 For an organisation add `--org NAME` at the end, for another app name `--name NAME`. To read the script first, save it instead: replace `bash <(…)` with `… > setup-github.sh`, then run `bash setup-github.sh`.
 
-It asks for the model access (Anthropic API key or the token of a Claude subscription), opens GitHub's page for a new app with everything filled in, stores client ID, private key and the model access in the repo, writes `.github/workflows/maintenance-agent.yml` and opens the page that installs the app. At the end it asks whether to commit that file, push it to the default branch and start a first run; only with a yes does it commit (that file and nothing else), push and watch the run. Read it before you run it; `nc` is optional. The steps below do the same by hand.
+It asks for the model access (Anthropic API key, Claude subscription token, or an Anthropic-compatible gateway URL, model ID and API-key or bearer credential), opens GitHub's page for a new app with everything filled in, stores client ID, private key and the selected model access in the repo, writes `.github/workflows/maintenance-agent.yml` and opens the page that installs the app. It stops with manual guidance if another recognized model credential is already configured; resolve conflicting credentials yourself. At the end it asks whether to commit that file, push it to the default branch and start a first run; only with a yes does it commit (that file and nothing else), push and watch the run. Read it before you run it; `nc` is optional. The steps below do the same by hand.
 
 The workflow it writes takes its mode from the repository variable `MAINT_MODE`: unset, it only lists the PRs it would process. Going live needs no change to the file:
 
@@ -72,7 +72,7 @@ gh variable set MAINT_MODE --body live      # from now on for real
 
 Any other value lists only, so a typo never turns into a real run.
 
-The [GitHub Action](#github-action) needs three values in the repo that runs it: a variable `MAINT_APP_CLIENT_ID` and the secrets `MAINT_APP_PRIVATE_KEY` and `ANTHROPIC_API_KEY`. The first two come from a GitHub App of your own, the third from Anthropic.
+The [GitHub Action](#github-action) needs a variable `MAINT_APP_CLIENT_ID`, a secret `MAINT_APP_PRIVATE_KEY`, and one model credential. For direct Anthropic API access, that credential is `ANTHROPIC_API_KEY`; for a subscription it is `CLAUDE_CODE_OAUTH_TOKEN`; for a gateway it is either `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`, with `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` as repository variables. Set the API-key credential with the `anthropic-api-key` input; set a subscription with `claude-code-oauth-token`; define gateway variables in the step's `env` block and, for bearer auth, set `ANTHROPIC_AUTH_TOKEN` there without the API-key input. The first two app values come from a GitHub App of your own.
 
 1. **Create the GitHub App.** This link opens GitHub's form with the name, the permissions and the switched-off webhook filled in:
 
@@ -82,14 +82,26 @@ The [GitHub Action](#github-action) needs three values in the repo that runs it:
 2. **Client ID.** The page you land on shows it under *About*. It starts with `Iv`; it is not the numeric App ID. This is the value of `MAINT_APP_CLIENT_ID`.
 3. **Private key.** On the same page, under *Private keys*, press **Generate a private key**. The browser downloads a `.pem` file. Its whole content, including the `BEGIN` and `END` lines, is the value of `MAINT_APP_PRIVATE_KEY`.
 4. **Install the app.** In the left menu of the app, **Install App** → **Install** next to your account → choose the repos the agent may work on. The agent only sees PRs in repos the app is installed on.
-5. **Anthropic API key.** Create one at <https://console.anthropic.com/settings/keys>. It starts with `sk-ant-`. This is the value of `ANTHROPIC_API_KEY`. With a Claude Pro or Max subscription instead, run `claude setup-token` and store its output as the secret `CLAUDE_CODE_OAUTH_TOKEN`; the workflow then passes it with `claude-code-oauth-token:` instead of `anthropic-api-key:`. For other ways to reach the model, see [GitHub Action](#github-action).
-6. **Store the three values** in the repo that will run the agent, under Settings → Secrets and variables → Actions (the client ID on the tab *Variables*, the other two on the tab *Secrets*), or with the [GitHub CLI](https://cli.github.com) from a clone of that repo:
+5. **Model access.** For direct Anthropic API access, create a key at <https://console.anthropic.com/settings/keys> and store it as `ANTHROPIC_API_KEY`. With a Claude Pro or Max subscription instead, run `claude setup-token` and store its output as `CLAUDE_CODE_OAUTH_TOKEN`; the generated workflow uses the `claude-code-oauth-token` input. For a gateway, store its API key as `ANTHROPIC_API_KEY` or bearer token as `ANTHROPIC_AUTH_TOKEN`, and add `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` as repository variables. The setup script generates the matching workflow references.
+6. **Store the app values and selected model settings** in the repo that will run the agent, under Settings → Secrets and variables → Actions. The client ID and gateway URL/model go on the *Variables* tab; the private key and selected model credential go on the *Secrets* tab. For example, with a gateway API key:
+
+   ```bash
+   gh variable set MAINT_APP_CLIENT_ID --body 'Iv23…'
+   gh secret set MAINT_APP_PRIVATE_KEY < ~/Downloads/your-app.private-key.pem
+   gh secret set ANTHROPIC_API_KEY
+   gh variable set ANTHROPIC_BASE_URL --body 'https://litellm.example'
+   gh variable set ANTHROPIC_MODEL --body 'team/model-id'
+   ```
+
+   Or use the [GitHub CLI](https://cli.github.com) from a clone of that repo:
 
    ```bash
    gh variable set MAINT_APP_CLIENT_ID --body 'Iv23…'
    gh secret set MAINT_APP_PRIVATE_KEY < ~/Downloads/your-app.private-key.pem
    gh secret set ANTHROPIC_API_KEY        # asks for the value
    ```
+
+   For the gateway bearer option, store `ANTHROPIC_AUTH_TOKEN` as a secret instead of `ANTHROPIC_API_KEY`. For a subscription, store `CLAUDE_CODE_OAUTH_TOKEN`; its workflow input is `claude-code-oauth-token`.
 
    Delete the `.pem` file afterwards.
 7. **Add the workflow** from [GitHub Action](#github-action) to that repo. Do the first run with `list-only: true`: it creates the app token, lists the PRs that would be processed, starts no agent and costs nothing. To switch modes with a variable instead of editing the file, see "Mode from a variable" under [GitHub Action](#github-action).
@@ -104,7 +116,7 @@ A copy of this repo is only needed to change the prompt or the adapters, or to r
 bash <(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/scripts/setup-gitlab.sh)
 ```
 
-It asks for the model access and whether Renovate should run from this project too, creates a group access token (it needs the Owner role in the group, and on gitlab.com the Premium tier; otherwise you paste a token), stores it and the model access as masked CI/CD variables, adds the include below to `.gitlab-ci.yml` and creates the pipeline schedules. At the end it asks whether to commit and push `.gitlab-ci.yml` and start a first run that only lists. The steps below do the same by hand.
+It asks for the model access (API key, subscription token, or gateway URL, model ID and API-key or bearer credential) and whether Renovate should run from this project too, creates a group access token (it needs the Owner role in the group, and on gitlab.com the Premium tier; otherwise you paste a token), stores credentials as masked and gateway URL/model as ordinary CI/CD variables, adds the include below to `.gitlab-ci.yml` and creates the pipeline schedules. It checks paginated project variables and stops for competing credentials or scoped model overrides. Group, schedule, instance and other effective variables may not be visible; check them yourself. If token creation fails and you fall back to a pasted token, inspect group access tokens and revoke any token that may have been created despite the failed response. At the end it asks whether to commit and push `.gitlab-ci.yml` and start a first run that only lists. The steps below do the same by hand.
 
 Without a copy of this repo: include the template in the `.gitlab-ci.yml` of any project. It runs the published image of its release, and Renovate with the rules of `renovate/config.json`.
 
@@ -113,9 +125,10 @@ include:
   - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/gitlab/maintenance-agent.yml'
 ```
 
-- Group access token (role Developer, scopes `api`, `write_repository`) as the masked CI/CD variable `MAINT_GITLAB_TOKEN`, plus `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) and optionally `MAINT_GROUP`.
+- Group access token (role Developer, scopes `api`, `write_repository`) as the masked CI/CD variable `MAINT_GITLAB_TOKEN`, plus one masked model credential: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`. For a gateway, set `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` as ordinary CI/CD variables. Optionally set `MAINT_GROUP`.
 - A pipeline schedule with the variable `MAINT_TASK=agent`, a few hours after one with `MAINT_TASK=renovate` (leave that one out if Renovate runs elsewhere already). A pipeline started by hand with that variable runs the job as well.
 - `MAINT_MODE`: unset, the job only lists the merge requests it would process. Set it as a CI/CD variable to `dry-run` (the agent works, writes nothing), then to `live`.
+- The setup script checks project variables across returned pages and scopes, but not inherited group, schedule, instance or all other effective variables. Review those manually for credentials and model overrides.
 - Further [settings](#configuration) are CI/CD variables of the same name. The job is in the stage `test`; if your `stages:` lack it, add it.
 
 With a copy of this repo, `.gitlab-ci.yml` builds the image from the checkout instead: two pipeline schedules with `TASK=renovate` and `TASK=agent`.
@@ -124,7 +137,7 @@ With a copy of this repo, `.gitlab-ci.yml` builds the image from the checkout in
 
 Without a copy of this repo: copy [`azure/maintenance-agent.yml`](azure/maintenance-agent.yml) into any repo and create a pipeline from it. It runs the published image; raise the version in your copy when you update. For Renovate, do the same with [`azure/renovate.yml`](azure/renovate.yml): it carries the rules of `renovate/config.json` and needs no checkout either.
 
-- Service account with a PAT (Code: Read & Write, Pull Request Threads: Read & Write, Build: Read) as the secret pipeline variable `MAINT_AZURE_PAT`, plus `ANTHROPIC_API_KEY`.
+- Service account with a PAT (Code: Read & Write, Pull Request Threads: Read & Write, Build: Read) as the secret pipeline variable `MAINT_AZURE_PAT`, plus one model credential: secret `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. Optionally set `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` as pipeline variables to select a compatible gateway endpoint and model. Both Azure pipeline templates forward these settings and discard only matching unresolved `$(NAME)` macros.
 - `MAINT_MODE` as a pipeline variable that is not secret: unset lists only, `dry-run` lets the agent work without writing anything, `live` does it all. `AZURE_DEVOPS_PROJECT`, `MAX_PRS`, `REPORT_LANGUAGE` and `ONLY_PR` are passed the same way.
 
 With a copy of this repo, `azure/agent.yml` builds the image from the checkout instead.
@@ -150,11 +163,14 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 | `ONLY_PR` | – | Process only this PR, given by its id (`owner/repo#123`, GitLab and Azure: `group/project!123`) or its URL |
 | `DOCTOR` | `0` | `1`: only check programs, variables and platform access, see [Command line](#command-line) |
 | `ENV_FILE` | `.env` next to `bin/` | File with `KEY=VALUE` lines that is loaded at start. Empty: load none |
-| `SUMMARY_FILE` | – | File the Markdown summary of the run (PR, outcome, turns, cost) is appended to |
+| `SUMMARY_FILE` | – | File the Markdown summary of the run (PR, outcome, turns, estimated CLI cost) is appended to |
 | `AGENT_NAME`, `AGENT_EMAIL` | `maintenance-agent`, `…@noreply.invalid` | Commit identity |
 | `AGENT_IMAGE` | – | Docker image the agent runs in, as a container of its own, see [Agent in a container of its own](#agent-in-a-container-of-its-own). Empty: the agent is a process of the orchestrator |
 | `AGENT_NETWORK` | – | Docker network of the agent container. Empty: Docker's default network |
-| `AGENT_ENV` | `ANTHROPIC_API_KEY,` `ANTHROPIC_AUTH_TOKEN,` `CLAUDE_CODE_OAUTH_TOKEN,` `ANTHROPIC_BASE_URL,` `ANTHROPIC_MODEL` | Comma-separated names of the variables the agent container gets. Nothing else of the environment reaches it, and a platform token cannot be named here |
+| `AGENT_ENV` | `ANTHROPIC_API_KEY,` `ANTHROPIC_AUTH_TOKEN,` `CLAUDE_CODE_OAUTH_TOKEN,` `ANTHROPIC_BASE_URL,` `ANTHROPIC_MODEL` | Comma-separated names of the variables the agent container gets. A custom value replaces this default list, so include every required credential, gateway and model variable. Nothing else of the environment reaches it, and a platform token cannot be named here |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` | – | Choose one credential source: API key (`x-api-key`), bearer token (`Authorization: Bearer`), or Claude subscription token |
+| `ANTHROPIC_BASE_URL` | – | Optional Anthropic Messages-compatible gateway endpoint |
+| `ANTHROPIC_MODEL` | – | Optional model alias or model ID sent to Claude Code; unset leaves model selection to Claude Code |
 
 `MAX_PRS` has to be a number.
 
@@ -162,7 +178,9 @@ Everywhere: the account gets no merge permission on protected branches, and bran
 
 **CI output.** The agent has no access to the platform, so the orchestrator fetches what the failed CI jobs printed and adds it to the task: at most three failed jobs per PR, `CI_LOG_LINES` lines each, ending at the last error line. This needs read access to the logs: `Actions: Read` for the GitHub App, `Build: Read` for the Azure PAT; on GitLab the `api` scope covers it. Without it the agent gets the names of the failed checks at most and has to find the failure by running the checks itself.
 
-Model access: `ANTHROPIC_API_KEY`, or pass the usual Claude Code variables for Bedrock, Vertex or Foundry through to the container. Platform-specific variables are listed at the top of the respective adapter file.
+Model access uses the standard Claude Code variables. Choose one credential source: `ANTHROPIC_API_KEY` sends an API key in `x-api-key`; `ANTHROPIC_AUTH_TOKEN` sends a bearer token in `Authorization`; `CLAUDE_CODE_OAUTH_TOKEN` is a Claude subscription token. Both setup scripts stop when another recognized model credential already exists; resolve it manually rather than letting a newly stored credential compete. `ANTHROPIC_BASE_URL` selects an endpoint and `ANTHROPIC_MODEL` selects an optional alias or model ID. When no model is set, Claude Code chooses it; `bin/run.sh` adds no `--model` override. These variables work in direct CLI runs, Docker shared and isolated modes (include them in a custom `AGENT_ENV`), GitHub Actions, GitLab and Azure where supported by the template. The Azure templates forward API-key and bearer credentials, URL and model; they do not configure OAuth-token forwarding. Azure macro expansion and omission of unset optional variables have only been exercised with local shell stubs, not a live Azure pipeline. You can also pass the usual Claude Code variables for Bedrock, Vertex or Foundry. Platform-specific variables are listed at the top of the respective adapter file.
+
+For example, to use LiteLLM locally, set `ANTHROPIC_BASE_URL=https://litellm.example` and `ANTHROPIC_MODEL=team/model-id`, then choose one credential variable. Your deployment may use a different endpoint format, model name, headers and auth configuration; use its Anthropic Messages-compatible endpoint, key or bearer token as documented there.
 
 Repo specifics belong in a `CLAUDE.md` in the respective repo. The agent reads it but does not need it.
 
@@ -199,14 +217,14 @@ jobs:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
-The action creates the token of the GitHub App, pulls the Docker image published for its own version and runs the agent in it. Use a release tag, or a commit SHA that Renovate or Dependabot raises for you. With `@main` the action code of `main` runs in the image of the last release.
+The action creates the token of the GitHub App, pulls the Docker image published for its own version and runs the agent in it. Use a release tag, or a commit SHA that Renovate or Dependabot raises for you. With `@main` the action code of `main` runs in the image of the last release. For a manual gateway workflow, put `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` in the step `env`; bearer auth also needs `ANTHROPIC_AUTH_TOKEN` there and must omit the `anthropic-api-key` input. For a subscription, use the `claude-code-oauth-token` input.
 
 | Input | Default | Meaning |
 |---|---|---|
 | `app-client-id` | required | Client ID of the GitHub App |
 | `app-private-key` | required | Private key of the GitHub App |
 | `anthropic-api-key` | – | Anthropic API key. Empty: the model access comes from the environment, see below |
-| `claude-code-oauth-token` | – | Token of a Claude Pro or Max subscription from `claude setup-token`, instead of `anthropic-api-key`. Both set: the step stops. The run summary still shows a cost per PR, but the subscription is not billed by it; its usage limits apply instead |
+| `claude-code-oauth-token` | – | Token of a Claude Pro or Max subscription from `claude setup-token`, instead of `anthropic-api-key`. Both set: the step stops. The reported CLI cost is an estimate, not a subscription charge; its usage limits apply instead |
 | `owner` | owner of the calling repo | User or organisation whose repos are searched. The app token is created for this owner, so the app has to be installed there |
 | `max-prs` | `5` | `MAX_PRS` |
 | `dry-run` | `false` | `true`: `DRY_RUN=1` |
@@ -233,6 +251,8 @@ The action creates the token of the GitHub App, pulls the Docker image published
 
 The container does not get the environment of the job. It gets these variables, each only if it is set: `BRANCH_PREFIX`, `MAX_TURNS`, `CI_LOG_LINES`, `NEEDS_HUMAN_LABEL`, `AGENT_LABEL`, `REPORT_LANGUAGE`, `ALLOWED_TOOLS`, `AGENT_NAME`, `AGENT_EMAIL`, `GITHUB_SEARCH_SCOPE`, `GITHUB_API`, `GITHUB_GRAPHQL_URL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL` and `MAINT_MODE`, plus what the inputs set. A variable that is set to nothing is passed as empty, which for `AGENT_LABEL` means "no label". For anything else, such as the variables Claude Code needs for Bedrock, Vertex or Foundry, name the variables in `pass-env`.
 
+For Claude Code's additional model-tier or subagent settings, define the needed variables on the step and list their names in `pass-env`; examples include `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL`. For a private CA or proxy, pass only the names you need, such as `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`, `HTTP_PROXY` or `NO_PROXY`; never pass the whole job environment. In isolated mode `pass-env` does not forward these to the agent: put them in the step environment and add their names to `AGENT_ENV` (which replaces, rather than extends, its defaults).
+
 On GitHub Enterprise Server the runner sets `GITHUB_GRAPHQL_URL` to the server's API, and the action sets `GITHUB_API` to match unless you set it yourself. That path has not run against an Enterprise Server.
 
 **Mode from a variable.** To switch between listing, dry run and real run without editing the workflow, let a repository variable set the two inputs. This is what the setup script writes:
@@ -246,7 +266,7 @@ Unset or any other value lists only; `dry-run` and `live` are set with `gh varia
 
 **Isolated.** With `isolated: true` the orchestrator runs on the runner and starts the agent in a container of its own, which gets the model access and no platform token. `AGENT_ENV` and `AGENT_NETWORK` apply as described in the next section; `pass-env` plays no part there.
 
-**Run summary.** The table of the run (PR, outcome, turns, cost) appears as the job summary.
+**Run summary.** The table of the run (PR, outcome, turns, estimated CLI cost) appears as the job summary. Claude Code's reported amount is an estimate; it may be missing or inaccurate for gateway-routed models and can differ from gateway pricing or invoices. This project does not retrieve gateway spend. Check your gateway's own spend records.
 
 ## Agent in a container of its own
 
@@ -278,6 +298,10 @@ For this the orchestrator itself must run where it can call `docker`: on the pip
 **Network.** The agent needs the model API and the package registries, and it reads changelogs with `WebFetch`, so the container has network access. To limit where it can connect to, create a Docker network that only reaches a filtering proxy and name it in `AGENT_NETWORK`. The proxy and its allowlist are yours to set up; this repo does not ship one.
 
 Model access through Bedrock, Vertex or Foundry: add the variables Claude Code needs for it to `AGENT_ENV`.
+
+## Verify a gateway (opt-in)
+
+Only run this with a gateway and model you are authorized to use, and with a suitable PR whose repository data may be sent there. Set the same `ANTHROPIC_BASE_URL`, exactly one credential (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`) and `ANTHROPIC_MODEL` used by your deployment, then run one authorized PR with `--dry-run --max-prs 1`. This makes a real model request and may incur cost, but the orchestrator will not push, comment or label. Confirm the agent completed a real tool-use round trip and produced its report; inspect the gateway's own logs to verify the selected model without exposing credentials. Record the gateway and model IDs, `bin/run.sh --version`, and `claude --version`. Report failures and unverified combinations; do not infer compatibility from an HTTP 200 response.
 
 ## Command line
 
@@ -332,6 +356,9 @@ The agent handles Dependabot PRs the same way as Renovate PRs: it picks up every
 - The push does not start from the working copy the agent wrote to. The orchestrator fetches the agent's commits into a repository of its own and pushes from there, so hooks and settings the agent left in `.git` play no part while the token is in use.
 - The platform token is neither in the remote URL nor in `.git/config` and is removed from the environment of the agent process, as are `MAINT_GITLAB_TOKEN`, `MAINT_AZURE_PAT` and the tokens GitLab gives every job (`CI_JOB_TOKEN`, `CI_REGISTRY_PASSWORD`, `CI_DEPENDENCY_PROXY_PASSWORD`, `CI_DEPLOY_PASSWORD`). Without `AGENT_IMAGE` this is hygiene, not a sandbox: agent and orchestrator run as the same user on the same file system. With `AGENT_IMAGE` the agent runs in a [container of its own](#agent-in-a-container-of-its-own) that gets neither the token nor anything else of the orchestrator.
 - The agent installs packages and runs their scripts. The job must therefore not see any deploy or production secrets.
+- A configured gateway and its upstream provider receive the prompts, CI output and repository data Claude Code sends. Use only a gateway whose retention, processing and access controls you trust.
+- An Anthropic-compatible API shape does not guarantee tool-use compatibility. Model capabilities, context limits, streaming and retries vary; verify the exact gateway/model combination with a dry run. The reported Claude Code cost is an estimate and can differ from gateway pricing and invoices; check your gateway's own spend records. This project does not retrieve gateway spend.
+- To roll back, unset `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` and restore the prior credential source. Review and remove gateway secrets manually only when no longer used; setup never deletes existing credentials.
 - Changelogs and package contents are foreign text. The prompt treats them as data; the review remains mandatory nonetheless. Pay particular attention there to changes to tests and CI files.
 
 ## Known limitations

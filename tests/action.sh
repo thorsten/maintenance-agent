@@ -118,6 +118,21 @@ in_container "GITHUB_API=https://ghe.example/api/v3" || fail "GITHUB_API does no
 action GITHUB_API_URL=https://ghe.example/api/v3 GITHUB_API=https://other.example
 in_container "GITHUB_API=https://other.example" || fail "GITHUB_API from the step overridden"
 
+# Gateway settings and either credential type reach the shared container by variable name.
+action ANTHROPIC_API_KEY=api-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model
+for line in ANTHROPIC_API_KEY=api-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+  passed "${line%%=*}" || fail "${line%%=*} not passed for a gateway"
+  in_container "$line" || fail "$line not in the shared gateway environment"
+done
+action ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model
+for line in ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+  passed "${line%%=*}" || fail "${line%%=*} not passed for a gateway"
+  in_container "$line" || fail "$line not in the shared gateway environment"
+done
+if grep -qF 'api-secret' "$OUT/docker.args" || grep -qF 'bearer-secret' "$OUT/docker.args"; then
+  fail "gateway credential in the command line"
+fi
+
 # A key from the environment works like the input.
 action ANTHROPIC_API_KEY=sk-env
 in_container "ANTHROPIC_API_KEY=sk-env" || fail "key from the environment lost"
@@ -192,10 +207,12 @@ action MA_IMAGE=registry.example/own:7 || fail "image input needs no VERSION"
 printf '1.2.3\n' >"$A/VERSION"
 
 # --- Isolated mode -----------------------------------------------------------
-action MA_ISOLATED=true MA_ANTHROPIC_API_KEY=sk-test MA_DRY_RUN=true
+action MA_ISOLATED=true MA_ANTHROPIC_API_KEY=sk-test MA_DRY_RUN=true \
+  ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model
 [[ ! -e "$OUT/docker.args" ]] || fail "isolated mode called docker itself"
 for line in AGENT_IMAGE=ghcr.io/thorsten/maintenance-agent:1.2.3 PLATFORM=github \
-            GITHUB_TOKEN=secret-token GITHUB_OWNER=acme DRY_RUN=1 ANTHROPIC_API_KEY=sk-test; do
+            GITHUB_TOKEN=secret-token GITHUB_OWNER=acme DRY_RUN=1 ANTHROPIC_API_KEY=sk-test \
+            ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
   grep -qxF -- "$line" "$OUT/run.env" || fail "isolated: $line not in the environment of bin/run.sh"
 done
 grep -q "isolated summary" "$T/step-summary.md" || fail "isolated: summary not in the job summary"
@@ -204,6 +221,11 @@ if grep -q '^MA_TOKEN=\|^MA_ANTHROPIC_API_KEY=' "$OUT/run.env"; then fail "isola
 action MA_ISOLATED=true MA_CLAUDE_CODE_OAUTH_TOKEN=oauth-test
 grep -qxF -- "CLAUDE_CODE_OAUTH_TOKEN=oauth-test" "$OUT/run.env" || fail "isolated: token input lost"
 if grep -q '^MA_CLAUDE_CODE_OAUTH_TOKEN=' "$OUT/run.env"; then fail "isolated: token input left in the environment"; fi
+action MA_ISOLATED=true ANTHROPIC_AUTH_TOKEN=bearer-secret \
+  ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model
+for line in ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+  grep -qxF -- "$line" "$OUT/run.env" || fail "isolated: $line not in the orchestrator environment"
+done
 action MA_ISOLATED=true MA_IMAGE=registry.example/own:7
 grep -qxF -- "AGENT_IMAGE=registry.example/own:7" "$OUT/run.env" || fail "isolated: image input ignored"
 
