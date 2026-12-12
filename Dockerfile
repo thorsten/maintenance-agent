@@ -47,7 +47,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
 # renovate: datasource=npm depName=corepack
 ARG COREPACK_VERSION=0.36.0
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.335
+ARG CLAUDE_CODE_VERSION=2.1.340
 RUN npm install -g "corepack@${COREPACK_VERSION}" "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
  && corepack enable
 
