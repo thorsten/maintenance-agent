@@ -40,7 +40,17 @@ case "$method $endpoint" in
   "GET projects/:id")
     [[ -z "${STUB_NO_PROJECT:-}" ]] || exit 1
     jq --arg kind "${STUB_NS_KIND:-group}" '.namespace.kind = $kind' "$STUB_FIXTURE" ;;
-  "GET projects/42/variables?per_page=100") printf '%s' "${STUB_VARS:-[]}" ;;
+  "GET projects/42/variables?per_page=100&page="*)
+    page="${endpoint##*page=}"
+    [[ "$page" != "${STUB_VARS_FAIL_PAGE:-}" ]] || exit 1
+    page_name="STUB_VARS_PAGE_$page"
+    if [[ -n "${!page_name+x}" ]]; then
+      printf '%s' "${!page_name}"
+    elif [[ "$page" == "1" ]]; then
+      printf '%s' "${STUB_VARS:-[]}"
+    else
+      printf '[]'
+    fi ;;
   "POST groups/7/access_tokens")
     record token.request
     [[ -z "${STUB_TOKEN_FAIL:-}" ]] || exit 1
@@ -50,6 +60,7 @@ case "$method $endpoint" in
     [[ "$key" != "${STUB_VAR_FAIL:-}" ]] || exit 1
     record "var.$key"
     echo "$method" >"$STUB_OUT/var.$key.method"
+    printf '%s' "$endpoint" >"$STUB_OUT/var.$key.endpoint"
     echo '{}' ;;
   "GET projects/42/pipeline_schedules?per_page=100") printf '%s' "${STUB_SCHEDULES:-[]}" ;;
   "POST projects/42/pipeline_schedules")
@@ -79,8 +90,8 @@ cp "$BIN/open" "$BIN/xdg-open"
 chmod +x "$BIN"/*
 
 # --- Running the script --------------------------------------------------------
-PASS=(STUB_AUTH STUB_NO_PROJECT STUB_NS_KIND STUB_VARS STUB_TOKEN_FAIL STUB_VAR_FAIL STUB_SCHEDULES
-  STUB_RUN_STATUS)
+PASS=(STUB_AUTH STUB_NO_PROJECT STUB_NS_KIND STUB_VARS STUB_VARS_PAGE_1 STUB_VARS_PAGE_2
+  STUB_VARS_FAIL_PAGE STUB_TOKEN_FAIL STUB_VAR_FAIL STUB_SCHEDULES STUB_RUN_STATUS)
 
 fresh() {
   rm -rf "$OUT" "$W" "$T/remote.git"
@@ -163,6 +174,31 @@ grep -qxF "  - remote: 'https://raw.githubusercontent.com/thorsten/maintenance-a
 [[ ! -e "$OUT/played" ]] || fail "run started without a yes"
 grep -qF 'glab variable update MAINT_MODE live' "$OUT/stderr" || fail "way to go live not shown"
 grep -q 'expires on' "$OUT/stderr" || fail "expiry of the created token not named"
+grep -qF 'this check is not exhaustive' "$OUT/stderr" || fail "project-variable check claimed to be exhaustive"
+grep -qF 'Group, schedule, instance and other effective variables may not be visible' "$OUT/stderr" || fail "inherited-variable warning missing"
+no_leaks
+
+# --- Gateway with an API key: store URL/model as ordinary variables ----------------------
+run "$(answers 3 https://litellm.example team/model-id 1 "$KEY" n)" \
+  || fail "gateway API-key run failed: $(cat "$OUT/stderr")"
+[[ "$(value ANTHROPIC_API_KEY)" == "$KEY" && "$(masked ANTHROPIC_API_KEY)" == "true" ]] \
+  || fail "gateway API key not stored masked"
+[[ "$(value ANTHROPIC_BASE_URL)" == "https://litellm.example" && "$(masked ANTHROPIC_BASE_URL)" == "false" ]] \
+  || fail "gateway URL not stored as an ordinary variable"
+[[ "$(value ANTHROPIC_MODEL)" == "team/model-id" && "$(masked ANTHROPIC_MODEL)" == "false" ]] \
+  || fail "gateway model not stored as an ordinary variable"
+[[ "$(jq -r .environment_scope "$OUT/var.ANTHROPIC_BASE_URL")" == "*" ]] || fail "gateway URL has no default scope"
+[[ "$(jq -r .raw "$OUT/var.ANTHROPIC_MODEL")" == "true" ]] || fail "gateway model is not stored raw"
+no_leaks
+
+# --- Gateway with a bearer token: store it masked and do not write an API key --------------
+run "$(answers 3 https://gateway.example provider/model 2 "$KEY" n)" \
+  || fail "gateway bearer run failed: $(cat "$OUT/stderr")"
+[[ "$(value ANTHROPIC_AUTH_TOKEN)" == "$KEY" && "$(masked ANTHROPIC_AUTH_TOKEN)" == "true" ]] \
+  || fail "gateway bearer token not stored masked"
+[[ ! -e "$OUT/var.ANTHROPIC_API_KEY" ]] || fail "bearer gateway stored an API key"
+[[ "$(value ANTHROPIC_BASE_URL)" == "https://gateway.example" ]] || fail "bearer gateway URL missing"
+[[ "$(value ANTHROPIC_MODEL)" == "provider/model" ]] || fail "bearer gateway model missing"
 no_leaks
 
 # --- Renovate as well, and the subscription token --------------------------------------
@@ -186,12 +222,54 @@ no_leaks
 STUB_TOKEN_FAIL=1 run "$(answers 1 "$KEY" n glpat-pasted-token)" || fail "group token refused: $(cat "$OUT/stderr")"
 [[ "$(value MAINT_GITLAB_TOKEN)" == "glpat-pasted-token" ]] || fail "group token refused: pasted token not stored"
 STUB_NS_KIND=user refused "no token pasted" "$(answers 1 "$KEY" n '')"
+STUB_TOKEN_FAIL=1 refused "group token fallback empty" "$(answers 1 "$KEY" n '')"
+grep -qF 'revoke any unused token before retrying' "$OUT/stderr" || fail "partial group-token recovery guidance missing"
+[[ ! -e "$OUT/var.MAINT_GITLAB_TOKEN" ]] || fail "empty group-token fallback stored a variable"
 
 # --- Existing variables ---------------------------------------------------------------
-STUB_VARS='[{"key":"ANTHROPIC_API_KEY"}]' refused "existing variable, answer no" "$(answers 1 "$KEY" n n)"
+STUB_VARS='[{"key":"ANTHROPIC_API_KEY","environment_scope":"*","variable_type":"env_var","masked":true,"hidden":true,"protected":true,"raw":false}]' refused "existing variable, answer no" "$(answers 1 "$KEY" n n)"
 [[ ! -e "$OUT/token.request" ]] || fail "existing variable, no: token created all the same"
-STUB_VARS='[{"key":"ANTHROPIC_API_KEY"}]' run "$(answers 1 "$KEY" n y)" || fail "existing variable, yes"
+STUB_VARS='[{"key":"ANTHROPIC_API_KEY","environment_scope":"*","variable_type":"env_var","masked":true,"hidden":true,"protected":true,"raw":false}]' run "$(answers 1 "$KEY" n y)" || fail "existing variable, yes"
 [[ "$(cat "$OUT/var.ANTHROPIC_API_KEY.method")" == "PUT" ]] || fail "existing variable not updated with PUT"
+grep -qF 'filter%5Benvironment_scope%5D=%2A' "$OUT/var.ANTHROPIC_API_KEY.endpoint" || fail "existing variable update is not scope-filtered"
+jq -e '.environment_scope == "*" and .variable_type == "env_var" and .raw == true and .masked == true and (has("protected") | not) and (has("hidden") | not)' "$OUT/var.ANTHROPIC_API_KEY" >/dev/null || fail "existing variable safety attributes not preserved"
+
+# Paginate before checking credentials: a conflict on page 2 must stop setup before token creation.
+page_one="$(jq -cn '[range(0;100) | {key: ("FILLER_" + (. | tostring)), environment_scope: "*"}]')"
+STUB_VARS_PAGE_1="$page_one" STUB_VARS_PAGE_2='[{"key":"CLAUDE_CODE_OAUTH_TOKEN","environment_scope":"production"}]' \
+  refused "credential on second page" "$(answers 1 "$KEY" n)"
+grep -qF 'projects/42/variables?per_page=100&page=2' "$OUT/glab.args" || fail "variables page 2 was not fetched"
+grep -qF 'CLAUDE_CODE_OAUTH_TOKEN [production]' "$OUT/stderr" || fail "scoped credential conflict not named"
+[[ ! -e "$OUT/token.request" ]] || fail "second-page conflict: token created"
+STUB_VARS_PAGE_1="$page_one" STUB_VARS_FAIL_PAGE=2 refused "variable page failure" "$(answers 1 "$KEY" n)"
+grep -qF 'page 2' "$OUT/stderr" || fail "variable page failure not explained"
+[[ ! -e "$OUT/token.request" ]] || fail "failed page: token created"
+STUB_VARS='not-json' refused "invalid variable response" "$(answers 1 "$KEY" n)"
+grep -qF 'invalid CI/CD variables' "$OUT/stderr" || fail "invalid variable response not explained"
+
+# Model configuration scopes can override defaults, so require manual resolution before setup.
+STUB_VARS='[{"key":"ANTHROPIC_MODEL","environment_scope":"production"}]' \
+  refused "scoped model override" "$(answers 3 https://gateway.example provider/model 1 "$KEY" n)"
+grep -qF 'scope-specific model settings ANTHROPIC_MODEL [production]' "$OUT/stderr" || fail "scoped model override not named"
+[[ ! -e "$OUT/token.request" ]] || fail "scoped model override: token created"
+
+# Existing default-scope gateway values need an explicit overwrite confirmation.
+STUB_VARS='[{"key":"ANTHROPIC_BASE_URL","environment_scope":"*"}]' \
+  refused "gateway overwrite refusal" "$(answers 3 https://gateway.example provider/model 1 "$KEY" n n)"
+[[ ! -e "$OUT/token.request" ]] || fail "gateway overwrite refusal: token created"
+STUB_VARS='[{"key":"ANTHROPIC_BASE_URL","environment_scope":"*","masked":true,"hidden":true}]' \
+  run "$(answers 3 https://gateway.example provider/model 1 "$KEY" n y)" || fail "gateway overwrite approval"
+[[ "$(cat "$OUT/var.ANTHROPIC_BASE_URL.method")" == "PUT" ]] || fail "default-scope gateway URL not updated"
+grep -qF 'filter%5Benvironment_scope%5D=%2A' "$OUT/var.ANTHROPIC_BASE_URL.endpoint" || fail "gateway update not scope-filtered"
+jq -e '.environment_scope == "*" and .masked == true and .raw == true and (has("hidden") | not)' "$OUT/var.ANTHROPIC_BASE_URL" >/dev/null || fail "gateway update weakened masking"
+
+# A scoped unrelated variable is reported and left untouched; setup creates the default scope.
+STUB_VARS='[{"key":"MAINT_GROUP","environment_scope":"production","masked":true,"protected":true}]' \
+  run "$(answers 1 "$KEY" n y)" || fail "scoped unrelated variable acknowledgement"
+[[ "$(cat "$OUT/var.MAINT_GROUP.method")" == "POST" ]] || fail "scoped variable was overwritten instead of creating default scope"
+[[ "$(jq -r .environment_scope "$OUT/var.MAINT_GROUP")" == "*" ]] || fail "new MAINT_GROUP does not use default scope"
+grep -qF 'Non-default scoped project variables remain unchanged: MAINT_GROUP' "$OUT/stderr" || fail "scoped variable warning missing"
+
 STUB_VARS='[{"key":"MAINT_GROUP"}]' run "$(answers 1 "$KEY" n)" --yes || fail "--yes"
 [[ "$(value MAINT_GROUP)" == "acme" ]] || fail "--yes: not stored"
 STUB_VAR_FAIL=ANTHROPIC_API_KEY run "$(answers 1 "$KEY" n)" && fail "failing variable accepted"
@@ -199,7 +277,7 @@ grep -q "Stored so far: MAINT_GITLAB_TOKEN" "$OUT/stderr" || fail "failing varia
 
 # --- .gitlab-ci.yml that exists already ---------------------------------------------------
 EXISTING_CI=$'stages: [test]\n\nlint:\n  script: [make lint]' run "$(answers 1 "$KEY" n)" || fail "existing CI file"
-head -n 1 "$W/.gitlab-ci.yml" | grep -qx 'stages: \[test\]' || fail "existing CI file: content lost"
+grep -qx 'stages: \[test\]' < <(head -n 1 "$W/.gitlab-ci.yml") || fail "existing CI file: content lost"
 grep -q "maintenance-agent/$RELEASE/gitlab/maintenance-agent.yml" "$W/.gitlab-ci.yml" || fail "existing CI file: include not appended"
 EXISTING_CI=$'include:\n  - local: other.yml' run "$(answers 1 "$KEY" n)" || fail "CI file with include"
 [[ "$(cat "$W/.gitlab-ci.yml")" == $'include:\n  - local: other.yml' ]] || fail "CI file with include: changed"
@@ -233,9 +311,14 @@ if grep -q 'start a first run' "$OUT/stderr"; then fail "other branch: first run
 # --- Refusals before anything is created ------------------------------------------------
 STUB_AUTH=1 refused "glab not logged in" "$(answers 1 "$KEY" n)"
 STUB_NO_PROJECT=1 refused "no project" "$(answers 1 "$KEY" n)"
-refused "bad choice" "$(answers 3 "$KEY" n)"
+refused "bad choice" "$(answers 4 "$KEY" n)"
 refused "empty model value" "$(answers 1 '' n)"
 [[ ! -e "$OUT/token.request" ]] || fail "empty model value: token created"
+refused "empty gateway URL" "$(answers 3 '' )"
+refused "empty gateway model" "$(answers 3 https://gateway.example '')"
+refused "bad gateway credential choice" "$(answers 3 https://gateway.example model-id 3)"
+refused "empty gateway credential" "$(answers 3 https://gateway.example model-id 1 '' n)"
+[[ ! -e "$OUT/token.request" ]] || fail "empty gateway credential: token created"
 refused "unknown argument" "$(answers 1 "$KEY" n)" --nonsense
 
 echo "Setup GitLab test passed"

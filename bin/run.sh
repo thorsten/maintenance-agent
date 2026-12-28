@@ -135,6 +135,16 @@ AGENT_NETWORK="${AGENT_NETWORK:-}"
 # else of the orchestrator's environment reaches it.
 AGENT_ENV="${AGENT_ENV:-ANTHROPIC_API_KEY,ANTHROPIC_AUTH_TOKEN,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_BASE_URL,ANTHROPIC_MODEL}"
 
+credential_sources=0
+for credential in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN; do
+  if [[ -n "${!credential:-}" ]]; then
+    credential_sources=$((credential_sources + 1))
+  fi
+done
+if (( credential_sources > 1 )); then
+  log "WARNING: multiple model credential sources are set; review ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN and CLAUDE_CODE_OAUTH_TOKEN"
+fi
+
 # The agent process does not see these variables: the platform tokens, the names the pipelines
 # store them under, and the tokens GitLab puts into the environment of every job.
 SECRET_VARS=(GITHUB_TOKEN GITLAB_TOKEN AZURE_DEVOPS_PAT RENOVATE_TOKEN GITHUB_COM_TOKEN
@@ -271,10 +281,10 @@ write_summary() {
     "### \($title)", "",
     if length == 0 then "No PR needed attention."
     else
-      "| PR | Outcome | Turns | Cost (USD) |", "|---|---|---|---|",
+      "| PR | Outcome | Turns | Estimated cost (USD) |", "|---|---|---|---|",
       (.[] | "| [\(.id)](\(.url)) | \(.outcome) | \(.turns // "-") | \(.cost // "-") |"),
       (map(.cost // empty) | select(length > 0)
-       | "", "Total cost: \(add * 100 | round / 100) USD")
+       | "", "Total estimated cost: \(add * 100 | round / 100) USD")
     end' "$RESULTS")"
   printf '%s\n' "$md" >&2
   if [[ -n "$SUMMARY_FILE" ]]; then
@@ -439,7 +449,7 @@ $ci_log
   local result status cost turns
   result="$(jq -r '.result // empty' <<<"$out" 2>/dev/null || true)"
   # Rounded to cents: the CLI reports values like 0.22805679999999998.
-  cost="$(jq -r '.total_cost_usd // empty | . * 100 | round / 100' <<<"$out" 2>/dev/null || true)"
+  cost="$(jq -r 'if .total_cost_usd == null then empty else (.total_cost_usd * 100 | round / 100) end' <<<"$out" 2>/dev/null || true)"
   turns="$(jq -r '.num_turns // empty' <<<"$out" 2>/dev/null || true)"
   status="$(printf '%s\n' "$result" | sed -n 's/^STATUS:[[:space:]]*\([a-z-]*\).*/\1/p' | head -n1)"
 
@@ -505,7 +515,7 @@ $ci_log
     fi
     echo
     echo "---"
-    echo "_Reason: ${reason}.${turns:+ Turns: $turns.}${cost:+ Cost: $cost USD.} This agent never merges._"
+    echo "_Reason: ${reason}.${turns:+ Turns: $turns.}${cost:+ Estimated CLI cost: $cost USD.} This agent never merges._"
   } >"$report"
 
   if [[ $pushed -eq 1 ]]; then

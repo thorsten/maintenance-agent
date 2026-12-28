@@ -50,6 +50,91 @@ done
 sed '2s/^# //' "$GITLAB" >"$T/uncommented.yml"
 if top_level_ok "$T/uncommented.yml" 2>/dev/null; then fail "check does not find a comment without #"; fi
 
+# Both Azure pipelines map the gateway variables and pass them to Docker by name only.
+azure_gateway_ok() {
+  local file="$1" name
+  for name in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL; do
+    awk -v name="$name" '$0 == "      " name ": $(" name ")" { found = 1 }
+                         END { exit !found }' "$file" || return 1
+    grep -qF -- "-e $name" "$file" || return 1
+  done
+}
+for file in "$AZURE_AGENT" "$ROOT/azure/agent.yml"; do
+  azure_gateway_ok "$file" || fail "${file#"$ROOT"/}: gateway variables are not mapped and forwarded"
+done
+sed '/ANTHROPIC_AUTH_TOKEN: $(ANTHROPIC_AUTH_TOKEN)/d' "$AZURE_AGENT" >"$T/broken-azure-mapping.yml"
+if azure_gateway_ok "$T/broken-azure-mapping.yml"; then fail "check does not find a missing Azure variable mapping"; fi
+sed 's/-e ANTHROPIC_MODEL//g' "$ROOT/azure/agent.yml" >"$T/broken-azure-forwarding.yml"
+if azure_gateway_ok "$T/broken-azure-forwarding.yml"; then fail "check does not find missing Azure Docker forwarding"; fi
+
+# Execute the actual inline Azure scripts with a Docker stub. This proves matching unresolved
+# macros are omitted, while resolved and explicitly empty values retain their semantics.
+azure_run_block() {
+  awk '
+    index($0, "  - script: |") == 1 { capturing = 1; script = ""; found = 0; next }
+    capturing && substr($0, 1, 6) == "      " {
+      line = substr($0, 7)
+      script = script line "\n"
+      if (line ~ /docker run --rm/) found = 1
+      next
+    }
+    capturing && found { printf "%s", script; emitted = 1; exit }
+    capturing { capturing = 0; script = ""; found = 0 }
+    END { if (capturing && found && !emitted) printf "%s", script }
+  ' "$1"
+}
+cat >"$T/docker" <<'AZURE_DOCKER'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$AZURE_ARGS"
+: >"$AZURE_CONTAINER_ENV"
+while (( $# > 0 )); do
+  if [[ "$1" == "-e" ]]; then
+    name="$2"
+    shift 2
+    if [[ "$name" == *=* ]]; then
+      printf '%s\n' "$name" >>"$AZURE_CONTAINER_ENV"
+    elif [[ -n "${!name+x}" ]]; then
+      printf '%s=%s\n' "$name" "${!name}" >>"$AZURE_CONTAINER_ENV"
+    fi
+  else
+    shift
+  fi
+done
+AZURE_DOCKER
+chmod +x "$T/docker"
+run_azure_case() {
+  local file="$1"
+  shift
+  azure_run_block "$file" >"$T/azure-run.sh"
+  [[ -s "$T/azure-run.sh" ]] || fail "${file#"$ROOT"/}: Azure Docker script not found"
+  env -i PATH="$T:$PATH" AZURE_ARGS="$T/azure-args" \
+    AZURE_CONTAINER_ENV="$T/azure-container-env" "$@" bash "$T/azure-run.sh"
+}
+for file in "$AZURE_AGENT" "$ROOT/azure/agent.yml"; do
+  run_azure_case "$file" 'ANTHROPIC_API_KEY=$(ANTHROPIC_API_KEY)' 'ANTHROPIC_AUTH_TOKEN=$(ANTHROPIC_AUTH_TOKEN)' 'ANTHROPIC_BASE_URL=$(ANTHROPIC_BASE_URL)' 'ANTHROPIC_MODEL=$(ANTHROPIC_MODEL)'
+  for name in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL; do
+    if grep -qF -- "$name=" "$T/azure-container-env"; then
+      fail "${file#"$ROOT"/}: unresolved $name macro reached Docker"
+    fi
+  done
+
+  run_azure_case "$file" ANTHROPIC_API_KEY=api-secret ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model
+  for expected in ANTHROPIC_API_KEY=api-secret ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+    grep -qxF -- "$expected" "$T/azure-container-env" || fail "${file#"$ROOT"/}: resolved setting $expected did not reach Docker"
+  done
+  if grep -qF 'api-secret' "$T/azure-args" || grep -qF 'bearer-secret' "$T/azure-args" || grep -qF 'gateway.example' "$T/azure-args" || grep -qF 'team/model' "$T/azure-args"; then
+    fail "${file#"$ROOT"/}: setting value appeared in Docker arguments"
+  fi
+
+  run_azure_case "$file" ANTHROPIC_API_KEY= ANTHROPIC_AUTH_TOKEN= ANTHROPIC_BASE_URL= ANTHROPIC_MODEL=
+  for name in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL; do
+    grep -qxF -- "$name=" "$T/azure-container-env" || fail "${file#"$ROOT"/}: explicitly empty $name was not preserved"
+  done
+
+  run_azure_case "$file" 'ANTHROPIC_MODEL=$(ANOTHER_VARIABLE)'
+  grep -qxF -- 'ANTHROPIC_MODEL=$(ANOTHER_VARIABLE)' "$T/azure-container-env" || fail "${file#"$ROOT"/}: a non-matching macro was unexpectedly removed"
+done
+
 jq -e . "$CONFIG" >/dev/null || fail "renovate/config.json is not JSON"
 # GitLab expands $NAME in the value of a variable: the config must not hold a dollar sign.
 if grep -q '\$' "$CONFIG"; then fail "renovate/config.json holds a \$, GitLab would expand it"; fi

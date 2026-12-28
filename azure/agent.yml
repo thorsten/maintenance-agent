@@ -1,9 +1,9 @@
-# Pipeline variables (secret): MAINT_AZURE_PAT, ANTHROPIC_API_KEY.
-# Optional pipeline variables for a manual run: DRY_RUN, LIST_ONLY, ONLY_PR.
+# Secret pipeline variables: MAINT_AZURE_PAT, ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN.
+# Optional pipeline variables: ANTHROPIC_BASE_URL, ANTHROPIC_MODEL, DRY_RUN, LIST_ONLY, ONLY_PR.
 trigger: none
 
 schedules:
-  - cron: '17 4 * * *'
+  - cron: "17 4 * * *"
     displayName: Maintenance agent nightly
     branches:
       include: [main]
@@ -17,9 +17,13 @@ steps:
     displayName: Build image
 
   - script: |
+      for name in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL; do
+        expected='$('"$name"')'
+        if [[ "${!name:-}" == "$expected" ]]; then unset "$name"; fi
+      done
       docker run --rm \
         -e PLATFORM -e AZURE_DEVOPS_URL -e AZURE_DEVOPS_PAT \
-        -e ANTHROPIC_API_KEY -e MAX_PRS \
+        -e ANTHROPIC_API_KEY -e ANTHROPIC_AUTH_TOKEN -e ANTHROPIC_BASE_URL -e ANTHROPIC_MODEL -e MAX_PRS \
         -e DRY_RUN -e LIST_ONLY -e ONLY_PR \
         maintenance-agent
     displayName: Agent
@@ -29,4 +33,7 @@ steps:
       AZURE_DEVOPS_URL: $(System.CollectionUri)
       AZURE_DEVOPS_PAT: $(MAINT_AZURE_PAT)
       ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
-      MAX_PRS: '5'
+      ANTHROPIC_AUTH_TOKEN: $(ANTHROPIC_AUTH_TOKEN)
+      ANTHROPIC_BASE_URL: $(ANTHROPIC_BASE_URL)
+      ANTHROPIC_MODEL: $(ANTHROPIC_MODEL)
+      MAX_PRS: "5"

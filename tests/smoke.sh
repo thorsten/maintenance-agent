@@ -11,6 +11,7 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 
 # An identity from the environment of the developer would override the ones the test sets up.
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL
 
 # --- Test repository with the update branches --------------------------------
 git init --quiet --bare -b main "$T/origin.git"
@@ -58,9 +59,17 @@ cat >"$T/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 echo call >>"$STUB_CALLS"
 [[ -z "${STUB_PROMPT:-}" ]] || printf '%s\n' "$2" >"$STUB_PROMPT"
+[[ -z "${STUB_ARGS:-}" ]] || printf '%s\n' "$@" >"$STUB_ARGS"
 [[ -z "${STUB_EXIT:-}" ]] || exit "$STUB_EXIT"
+if [[ "${STUB_COST_CASE:-}" == "missing" ]]; then
+  jq -n '{result:"STATUS: needs-human\n\n**Please look at:** no estimate",num_turns:2}'
+  exit 0
+elif [[ "${STUB_COST_CASE:-}" == "zero" ]]; then
+  jq -n '{result:"STATUS: needs-human\n\n**Please look at:** zero estimate",total_cost_usd:0,num_turns:2}'
+  exit 0
+fi
 # Must not see any platform tokens.
-if [[ -n "${GITHUB_TOKEN:-}${GITLAB_TOKEN:-}${AZURE_DEVOPS_PAT:-}${MAINT_GITLAB_TOKEN:-}${MAINT_AZURE_PAT:-}${CI_JOB_TOKEN:-}${CI_REGISTRY_PASSWORD:-}" ]]; then
+if [[ -n "${GITHUB_TOKEN:-}${GITLAB_TOKEN:-}${AZURE_DEVOPS_PAT:-}${RENOVATE_TOKEN:-}${GITHUB_COM_TOKEN:-}${MAINT_GITLAB_TOKEN:-}${MAINT_AZURE_PAT:-}${CI_JOB_TOKEN:-}${CI_REGISTRY_PASSWORD:-}${CI_DEPENDENCY_PROXY_PASSWORD:-}${CI_DEPLOY_PASSWORD:-}" ]]; then
   echo "token visible in the agent process" >&2; exit 97
 fi
 [[ -z "${STUB_ENV:-}" ]] || env >"$STUB_ENV"
@@ -148,6 +157,9 @@ status() { # comment file: prints the JSON of the status block
   [[ "$(sed -n 2p "$1")" == '```json' ]] || fail "$1: JSON block does not follow the marker"
   sed -n '3,/^```$/p' "$1" | sed '$d'
 }
+dry_status() { # captured dry-run log: prints the JSON of the status block
+  sed -n '/^<!-- maintenance-agent:status v1 -->/,/^```$/p' "$1" | sed '1,2d;$d'
+}
 utc='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 status "$T/out/comment-1.md" | jq -e --arg utc "$utc" '
   .schema == 1 and .result == "ready" and .cost_usd == 0.42
@@ -163,10 +175,65 @@ status "$T/out/comment-3.md" | jq -e '.result == "needs-attention" and (has("cos
 grep -q "^### Maintenance Agent run$" "$T/summary.md" || fail "summary: title"
 grep -q "mock#1.*| pushed | 7 | 0.42 |" "$T/summary.md" || fail "summary: PR 1 row"
 grep -q "mock#2.*| needs-human | 3 | 0.1 |" "$T/summary.md" || fail "summary: PR 2 cost not rounded"
-grep -q "Cost: 0.1 USD" "$T/out/comment-2.md" || fail "PR 2: cost in the comment not rounded"
+grep -q "Estimated CLI cost: 0.1 USD" "$T/out/comment-2.md" || fail "PR 2: estimated cost in the comment not rounded"
 grep -q "mock#3.*| needs-human (no second attempt) | - | - |" "$T/summary.md" || fail "summary: PR 3 row"
 grep -q "mock#4" "$T/summary.md" && fail "summary: green PR listed"
-grep -q "Total cost: 0.94 USD" "$T/summary.md" || fail "summary: total cost"
+grep -q "Estimated cost (USD)" "$T/summary.md" || fail "summary: cost column not labeled as estimated"
+grep -q "Total estimated cost: 0.94 USD" "$T/summary.md" || fail "summary: estimated total cost"
+
+# Cost missing stays missing; a zero CLI estimate is retained but still labeled an estimate.
+cand 11 renovate/clean true '[]' >"$T/cand-cost.jsonl"
+mkdir -p "$T/out-cost"
+CANDIDATES="$T/cand-cost.jsonl" MOCK_OUT="$T/out-cost" STUB_COST_CASE=missing \
+  SUMMARY_FILE="$T/missing-cost.md" ONLY_PR="mock#11" DRY_RUN=1 run 2>"$T/missing-cost.log"
+grep -q "Estimated cost (USD)" "$T/missing-cost.md" || fail "missing cost: estimate label missing"
+grep -q "mock#11.*| needs-human | 2 | - |" "$T/missing-cost.md" || fail "missing cost: invented an amount"
+dry_status "$T/missing-cost.log" | jq -e '.result == "needs-attention" and (has("cost_usd") | not)' >/dev/null \
+  || fail "missing cost: status block changed"
+if grep -qF 'Estimated CLI cost:' "$T/missing-cost.log"; then fail "missing cost: zero or empty cost printed"; fi
+CANDIDATES="$T/cand-cost.jsonl" MOCK_OUT="$T/out-cost" STUB_COST_CASE=zero \
+  SUMMARY_FILE="$T/zero-cost.md" ONLY_PR="mock#11" DRY_RUN=1 run 2>"$T/zero-cost.log"
+grep -q "mock#11.*| needs-human | 2 | 0 |" "$T/zero-cost.md" || fail "zero cost: estimate lost"
+grep -q "Estimated CLI cost: 0 USD" "$T/zero-cost.log" || fail "zero cost: not identified as an estimate"
+dry_status "$T/zero-cost.log" | jq -e '.cost_usd == 0 and .result == "needs-attention"' >/dev/null \
+  || fail "zero cost: status block data changed"
+
+# Gateway settings reach the direct Claude process. Empty model configuration leaves Claude Code's
+# own default in charge and run_agent does not add a --model override.
+mkdir -p "$T/out-gateway"
+MOCK_OUT="$T/out-gateway" STUB_ENV="$T/default-model-env" STUB_ARGS="$T/default-model-args" \
+  DRY_RUN=1 ONLY_PR="mock#2" run
+for name in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL; do
+  if grep -q "^$name=" "$T/default-model-env"; then fail "default model: unexpected $name in the agent environment"; fi
+done
+if grep -qxF -- --model "$T/default-model-args"; then fail "default model: run_agent added a --model override"; fi
+
+MOCK_OUT="$T/out-gateway" STUB_ENV="$T/api-gateway-env" DRY_RUN=1 ONLY_PR="mock#2" \
+  ANTHROPIC_API_KEY=api-secret ANTHROPIC_BASE_URL=https://gateway.example \
+  ANTHROPIC_MODEL=team/model run
+for expected in ANTHROPIC_API_KEY=api-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+  grep -qxF -- "$expected" "$T/api-gateway-env" || fail "direct API-key gateway: $expected missing"
+done
+MOCK_OUT="$T/out-gateway" STUB_ENV="$T/bearer-gateway-env" DRY_RUN=1 ONLY_PR="mock#2" \
+  ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example \
+  ANTHROPIC_MODEL=team/model run
+for expected in ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+  grep -qxF -- "$expected" "$T/bearer-gateway-env" || fail "direct bearer gateway: $expected missing"
+done
+
+# Conflicting credentials warn with names only, retain their prior precedence, and do not fail.
+MOCK_OUT="$T/out-gateway" STUB_ENV="$T/conflicting-env" DRY_RUN=1 ONLY_PR="mock#2" \
+  ANTHROPIC_API_KEY=api-secret ANTHROPIC_AUTH_TOKEN=bearer-secret \
+  ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model run \
+  2>"$T/conflicting-credentials.log"
+grep -qF "multiple model credential sources are set" "$T/conflicting-credentials.log" \
+  || fail "conflicting credentials: warning missing"
+for name in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; do
+  grep -qF "$name" "$T/conflicting-credentials.log" || fail "conflicting credentials: $name not named"
+done
+if grep -qF 'api-secret' "$T/conflicting-credentials.log" || grep -qF 'bearer-secret' "$T/conflicting-credentials.log"; then
+  fail "conflicting credentials: secret value was logged"
+fi
 
 # ONLY_PR: only the named PR is processed, by id or by URL.
 mkdir -p "$T/out-only" "$T/out-url" "$T/out-none"
@@ -375,6 +442,28 @@ AGENT_ENV="ANTHROPIC_API_KEY, DEPLOY_KEY" boxed --dry-run 2>"$T/boxed-dry.log" \
   || { cat "$T/boxed-dry.log" >&2; fail "container: dry run failed"; }
 grep -qx "DEPLOY_KEY=prod" "$T/agent-env" || fail "container: variable named in AGENT_ENV not handed over"
 
+# With the default allowlist, unset gateway settings remain unset.
+unset AGENT_ENV
+boxed --dry-run 2>"$T/boxed-default-model.log" || fail "container: default model dry run failed"
+if dargs ANTHROPIC_BASE_URL || dargs ANTHROPIC_MODEL; then
+  fail "container: unconfigured gateway URL or model was passed"
+fi
+
+# AGENT_ENV replaces its defaults, so gateway settings must be named explicitly.
+AGENT_ENV="ANTHROPIC_API_KEY,ANTHROPIC_BASE_URL,ANTHROPIC_MODEL" ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model boxed --dry-run 2>"$T/boxed-api-gateway.log" || fail "container: API-key gateway dry run failed"
+for expected in ANTHROPIC_API_KEY=model-key ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+  grep -qxF -- "$expected" "$T/agent-env" || fail "container: API-key gateway missing $expected"
+done
+AGENT_ENV="ANTHROPIC_AUTH_TOKEN,ANTHROPIC_BASE_URL,ANTHROPIC_MODEL" CANDIDATES="$T/cand-boxed.jsonl" MOCK_OUT="$T/out-boxed" AGENT_IMAGE=agent-image STUB_ENV="$T/agent-env" ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model run --dry-run 2>"$T/boxed-bearer-gateway.log" || fail "container: bearer-token gateway dry run failed"
+for expected in ANTHROPIC_AUTH_TOKEN=bearer-secret ANTHROPIC_BASE_URL=https://gateway.example ANTHROPIC_MODEL=team/model; do
+  grep -qxF -- "$expected" "$T/agent-env" || fail "container: bearer gateway missing $expected"
+done
+if grep -q '^ANTHROPIC_API_KEY=' "$T/agent-env"; then fail "container: custom allowlist did not replace its defaults"; fi
+if grep -qF 'bearer-secret' "$STUB_DOCKER_ARGS"; then fail "container: bearer credential appeared in Docker arguments"; fi
+if grep -qE '^(GITHUB_TOKEN|GITLAB_TOKEN|AZURE_DEVOPS_PAT|RENOVATE_TOKEN|GITHUB_COM_TOKEN|MAINT_GITLAB_TOKEN|MAINT_AZURE_PAT|CI_JOB_TOKEN|CI_REGISTRY_PASSWORD|CI_DEPENDENCY_PROXY_PASSWORD|CI_DEPLOY_PASSWORD)=' "$T/agent-env"; then
+  fail "container: platform secret reached the agent"
+fi
+
 # An image that is not here is pulled once, before the first PR. If that fails the run
 # stops: no agent, no comment, no label.
 mkdir -p "$T/out-noimage"
@@ -406,6 +495,9 @@ grep -q "mock#10.*error" "$T/nostart.md" || fail "container: failed start not in
 
 AGENT_NETWORK=agent-net boxed 2>"$T/boxed.log" || { cat "$T/boxed.log" >&2; fail "container: run failed"; }
 [[ "$(g log -1 --format=%s renovate/boxed)" == "fix: adapt to dep v2" ]] || fail "container: commit not pushed"
+if dargs ANTHROPIC_BASE_URL || dargs ANTHROPIC_MODEL; then
+  fail "container: unconfigured gateway URL or model was passed"
+fi
 [[ "$(g log -1 --format=%ae renovate/boxed)" == "maintenance-agent@noreply.invalid" ]] || fail "container: wrong author"
 grep -q "in a container of image agent-image" "$T/boxed.log" || fail "container: not logged"
 dargs "agent-image" || fail "container: image"
@@ -420,6 +512,9 @@ grep -qx "ANTHROPIC_API_KEY=model-key" "$T/agent-env" || fail "container: agent 
 grep -qx "HOME=/tmp" "$T/agent-env" || fail "container: home directory"
 ! grep -q "^GITHUB_TOKEN=\|^DEPLOY_KEY=\|^MOCK_OUT=" "$T/agent-env" \
   || fail "container: the agent sees variables of the orchestrator"
+if grep -qE '^(GITHUB_TOKEN|GITLAB_TOKEN|AZURE_DEVOPS_PAT|RENOVATE_TOKEN|GITHUB_COM_TOKEN|MAINT_GITLAB_TOKEN|MAINT_AZURE_PAT|CI_JOB_TOKEN|CI_REGISTRY_PASSWORD|CI_DEPENDENCY_PROXY_PASSWORD|CI_DEPLOY_PASSWORD)=' "$T/agent-env"; then
+  fail "container: platform secret reached the agent"
+fi
 
 # The doctor asks for docker instead of the CLI.
 boxed --doctor 2>"$T/boxed-doctor.log" || fail "container: --doctor failed on a working setup"

@@ -66,11 +66,31 @@ say ""
 say "Model access for the agent:"
 say "  1) Anthropic API key (sk-ant-...)"
 say "  2) Token of a Claude Pro or Max subscription, from 'claude setup-token'"
-read -r -p "Choose 1 or 2: " choice || die "no answer"
+say "  3) Anthropic-compatible gateway"
+read -r -p "Choose 1, 2 or 3: " choice || die "no answer"
+model_mode=""
+gateway_url=""
+gateway_model=""
 case "$choice" in
-  1) model_var=ANTHROPIC_API_KEY ;;
-  2) model_var=CLAUDE_CODE_OAUTH_TOKEN ;;
-  *) die "answer 1 or 2" ;;
+  1) model_mode=api; model_var=ANTHROPIC_API_KEY ;;
+  2) model_mode=subscription; model_var=CLAUDE_CODE_OAUTH_TOKEN ;;
+  3)
+    model_mode=gateway
+    read -r -p "Gateway base URL: " gateway_url || die "no gateway URL"
+    [[ -n "$gateway_url" ]] || die "gateway URL is empty"
+    read -r -p "Gateway model ID: " gateway_model || die "no gateway model ID"
+    [[ -n "$gateway_model" ]] || die "gateway model ID is empty"
+    say "Gateway credential:"
+    say "  1) API key (x-api-key)"
+    say "  2) Bearer token (Authorization: Bearer)"
+    read -r -p "Choose 1 or 2: " credential_choice || die "no answer"
+    case "$credential_choice" in
+      1) model_var=ANTHROPIC_API_KEY ;;
+      2) model_var=ANTHROPIC_AUTH_TOKEN ;;
+      *) die "answer 1 or 2 for the gateway credential" ;;
+    esac
+    ;;
+  *) die "answer 1, 2 or 3" ;;
 esac
 model_value=""
 read -r -s -p "Value of $model_var (not shown): " model_value || true
@@ -84,15 +104,82 @@ renovate=""
 read -r renovate || true
 if [[ "$renovate" == [yY] ]]; then renovate=1; else renovate=0; fi
 
-existing="$(glab api "projects/$id/variables?per_page=100" 2>/dev/null | jq -r '.[].key')" \
-  || die "cannot read the CI/CD variables of $path: you need the Maintainer role there"
-taken=""
-for wanted in MAINT_GITLAB_TOKEN MAINT_GROUP "$model_var"; do
-  if printf '%s\n' "$existing" | grep -qx "$wanted"; then taken="$taken $wanted"; fi
+existing_vars='[]'
+page=1
+while :; do
+  page_response="$(glab api "projects/$id/variables?per_page=100&page=$page" 2>/dev/null)" \
+    || die "cannot read the CI/CD variables of $path (page $page): you need the Maintainer role there"
+  if ! printf '%s' "$page_response" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    die "GitLab returned invalid CI/CD variables for $path (page $page)"
+  fi
+  if ! page_meta="$(printf '%s' "$page_response" | jq '[.[] | {
+      key: .key,
+      environment_scope: (.environment_scope // "*"),
+      variable_type: (.variable_type // "env_var"),
+      masked: (.masked // false),
+      hidden: (.hidden // false),
+      masked_and_hidden: (.masked_and_hidden // false),
+      protected: (.protected // false),
+      raw: (.raw // true)
+    }]')"; then
+    die "GitLab returned invalid CI/CD variables for $path (page $page)"
+  fi
+  existing_vars="$(jq -cn --argjson before "$existing_vars" --argjson page "$page_meta" '$before + $page')" \
+    || die "cannot read the CI/CD variables of $path (page $page)"
+  page_count="$(printf '%s' "$page_meta" | jq 'length')"
+  page_response=""
+  page_meta=""
+  [[ "$page_count" == "100" ]] || break
+  page=$((page + 1))
 done
+
+conflicts=""
+for credential in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN; do
+  if [[ "$credential" != "$model_var" ]]; then
+    scopes="$(printf '%s' "$existing_vars" | jq -r --arg key "$credential" \
+      '[.[] | select(.key == $key) | .environment_scope] | unique | join(", ")')"
+    [[ -z "$scopes" ]] || conflicts="$conflicts $credential [$scopes]"
+  fi
+done
+if [[ -n "$conflicts" ]]; then
+  die "existing model credential(s)$conflicts may conflict with $model_var; remove or resolve them manually before running"
+fi
+scoped_settings=""
+for setting in ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL; do
+  scopes="$(printf '%s' "$existing_vars" | jq -r --arg key "$setting" \
+    '[.[] | select(.key == $key and .environment_scope != "*") | .environment_scope] | unique | join(", ")')"
+  [[ -z "$scopes" ]] || scoped_settings="$scoped_settings $setting [$scopes]"
+done
+if [[ -n "$scoped_settings" ]]; then
+  die "scope-specific model settings$scoped_settings can override the default configuration; resolve them manually before setup"
+fi
+
+wanted_names=(MAINT_GITLAB_TOKEN "$model_var")
+if [[ "$ns_kind" == "group" ]]; then wanted_names+=(MAINT_GROUP); fi
+if [[ "$model_mode" == "gateway" ]]; then wanted_names+=(ANTHROPIC_BASE_URL ANTHROPIC_MODEL); fi
+file_variables=""
+taken=""
+for wanted in "${wanted_names[@]}"; do
+  scopes="$(printf '%s' "$existing_vars" | jq -r --arg key "$wanted" \
+    '[.[] | select(.key == $key) | .environment_scope] | unique | join(", ")')"
+  if [[ -n "$scopes" ]]; then taken="$taken $wanted [$scopes]"; fi
+  file_scope="$(printf '%s' "$existing_vars" | jq -r --arg key "$wanted" \
+    '[.[] | select(.key == $key and .environment_scope == "*" and .variable_type == "file")] | length')"
+  if [[ "$file_scope" != "0" ]]; then file_variables="$file_variables $wanted"; fi
+done
+if [[ -n "$file_variables" ]]; then
+  die "existing file-type CI/CD variables$file_variables cannot be reused as environment variables; resolve them manually"
+fi
+scoped_other="$(printf '%s' "$existing_vars" | jq -r \
+  '[.[] | select(.environment_scope != "*") | .key] | unique | join(", ")')"
+say "Project variables were checked across all returned pages and environment scopes; this check is not exhaustive."
+say "Group, schedule, instance and other effective variables may not be visible. Check them manually for model credentials and overrides."
+if [[ -n "$scoped_other" ]]; then
+  say "Non-default scoped project variables remain unchanged: $scoped_other. Check their effective settings manually."
+fi
 if [[ -n "$taken" && "$yes" == "0" ]]; then
   answer=""
-  say "$path has$taken already. Overwrite? [y/N]"
+  say "$path has$taken already. Continue with the default-scope values? Non-default scopes remain unchanged. [y/N]"
   read -r answer || true
   [[ "$answer" == [yY] ]] || die "stopped, nothing was created"
 fi
@@ -120,7 +207,12 @@ if [[ -z "$token" ]]; then
   say "The agent then comments and pushes in the name of that token's user."
   read -r -s -p "Token (not shown): " token || true
   say ""
-  [[ -n "$token" ]] || die "no token, nothing was stored"
+  if [[ -z "$token" ]]; then
+    if [[ "$ns_kind" == "group" ]]; then
+      die "no token, nothing was stored. If GitLab created a group token despite the failed response, inspect the group access tokens and revoke any unused token before retrying"
+    fi
+    die "no token, nothing was stored"
+  fi
 fi
 
 # --- CI/CD variables -------------------------------------------------------------------
@@ -129,8 +221,20 @@ stored=""
 # builtin), so it shows up in no command line.
 store() {
   local key="$1" masked="$2" body method=POST endpoint="projects/$id/variables"
-  body="$(printf '%s' "$3" | jq -Rs --arg key "$key" --argjson masked "$masked" '{key: $key, value: ., masked: $masked}')"
-  if printf '%s\n' "$existing" | grep -qx "$key"; then method=PUT; endpoint="$endpoint/$key"; fi
+  local mask_value="$masked" default_exists existing_masked scope_filter
+  default_exists="$(printf '%s' "$existing_vars" | jq -r --arg key "$key" \
+    'any(.[]; .key == $key and .environment_scope == "*")')"
+  if [[ "$default_exists" == "true" ]]; then
+    method=PUT
+    scope_filter="$(printf '*' | jq -sRr @uri)"
+    endpoint="$endpoint/$key?filter%5Benvironment_scope%5D=$scope_filter"
+    existing_masked="$(printf '%s' "$existing_vars" | jq -r --arg key "$key" \
+      '[.[] | select(.key == $key and .environment_scope == "*")][0].masked // false')"
+    if [[ "$masked" == "false" && "$existing_masked" == "true" ]]; then mask_value=true; fi
+  fi
+  # Omit protected and hidden flags on updates: preserve the operator's existing restrictions.
+  body="$(printf '%s' "$3" | jq -Rs --arg key "$key" --argjson masked "$mask_value" \
+    '{key: $key, value: ., masked: $masked, raw: true, variable_type: "env_var", environment_scope: "*"}')"
   printf '%s' "$body" | api "$method" "$endpoint" >/dev/null \
     || die "storing $key in $path failed (a masked value needs 8 characters or more). Stored so far:${stored:- nothing}"
   stored="$stored $key"
@@ -139,6 +243,10 @@ store MAINT_GITLAB_TOKEN true "$token"
 token=""
 store "$model_var" true "$model_value"
 model_value=""
+if [[ "$model_mode" == "gateway" ]]; then
+  store ANTHROPIC_BASE_URL false "$gateway_url"
+  store ANTHROPIC_MODEL false "$gateway_model"
+fi
 if [[ "$ns_kind" == "group" ]]; then store MAINT_GROUP false "$ns_path"; fi
 say "Stored in $path:$stored"
 

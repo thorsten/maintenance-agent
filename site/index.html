@@ -42,7 +42,7 @@
             <p class="sample-title">Maintenance Agent run</p>
             <table>
               <thead>
-                <tr><th scope="col">PR</th><th scope="col">Outcome</th><th scope="col" class="number">Turns</th><th scope="col" class="number">Cost (USD)</th></tr>
+                <tr><th scope="col">PR</th><th scope="col">Outcome</th><th scope="col" class="number">Turns</th><th scope="col" class="number">Estimated cost (USD)</th></tr>
               </thead>
               <tbody>
                 <tr><td>acme/shop#412</td><td class="outcome-pushed">pushed</td><td class="number">31</td><td class="number">0.84</td></tr>
@@ -51,7 +51,7 @@
                 <tr><td>acme/docs#31</td><td class="outcome-human">needs-human (no second attempt)</td><td class="number">-</td><td class="number">-</td></tr>
               </tbody>
             </table>
-            <p>Total cost: 2.23 USD</p>
+            <p>Total estimated cost: 2.23 USD</p>
           </div>
           <figcaption>The summary at the end of a run, with sample data.</figcaption>
         </figure>
@@ -64,7 +64,7 @@
             <p><strong>Checked with:</strong> <code>composer test</code> (214 passed), <code>composer phpstan</code> (no errors).</p>
             <p><strong>Risk:</strong> low. One command class changed, covered by tests.</p>
             <p><strong>Please look at:</strong> the command name in the deployment scripts.</p>
-            <p class="sample-foot">Reason: merge conflict with the target branch, CI failed. Turns: 31. Cost: 0.84 USD. This agent never merges.</p>
+            <p class="sample-foot">Reason: merge conflict with the target branch, CI failed. Turns: 31. Estimated CLI cost: 0.84 USD. The amount is a CLI estimate, not a gateway invoice. This agent never merges.</p>
           </div>
           <figcaption>The report the agent leaves as a comment on a pull request, with sample data.</figcaption>
         </figure>
@@ -124,7 +124,7 @@
       </ul>
 
       <h2 id="setup">Set it up on GitHub</h2>
-      <p class="text">In a clone of the repository that will run the agent, with the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> logged in, one script does the setup. It asks for the model access, opens GitHub's page for a new app with everything filled in, stores the values in the repository, writes the workflow file and opens the page that installs the app. To read it first, save it with <code>&gt; setup-github.sh</code> instead of running it:</p>
+      <p class="text">In a clone of the repository that will run the agent, with the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> logged in, one script does the setup. It asks for direct API access, a Claude subscription token, or an Anthropic-compatible gateway URL, model ID and API-key or bearer credential. It opens GitHub's page for a new app with everything filled in, stores the values in the repository, writes the workflow file and opens the page that installs the app. If another recognized model credential already exists, resolve it manually before running the script. To read it first, save it with <code>&gt; setup-github.sh</code> instead of running it:</p>
       <div class="command">
         <pre><code id="setup-script-command">bash &lt;(gh api -H 'Accept: application/vnd.github.raw' \
   'repos/thorsten/maintenance-agent/contents/scripts/setup-github.sh?ref=v0.12.0')</code></pre>
@@ -134,14 +134,14 @@
       <p class="text">For an organisation add <code>--org NAME</code>. At the end the script asks whether to commit and push the workflow file and start a first run; it does so only after a yes. That run only lists the pull requests it would process. Once the list looks right, switch the mode with the repository variable <code>MAINT_MODE</code>, without touching the file: <code>gh variable set MAINT_MODE --body dry-run</code> lets the agent work without writing anything, <code>--body live</code> makes it real.</p>
       <details class="manual">
         <summary>Set it up by hand instead</summary>
-      <p class="text">The agent needs three values in the repository that runs it: the variable <code>MAINT_APP_CLIENT_ID</code> and the secrets <code>MAINT_APP_PRIVATE_KEY</code> and <code>ANTHROPIC_API_KEY</code>. The first two come from a GitHub App of your own, the third from Anthropic.</p>
+      <p class="text">The agent needs the variable <code>MAINT_APP_CLIENT_ID</code>, the secret <code>MAINT_APP_PRIVATE_KEY</code>, and one model credential. Use <code>ANTHROPIC_API_KEY</code> for API-key authentication, <code>CLAUDE_CODE_OAUTH_TOKEN</code> for a Claude subscription, or <code>ANTHROPIC_AUTH_TOKEN</code> for a gateway bearer token. A gateway also needs the variables <code>ANTHROPIC_BASE_URL</code> and <code>ANTHROPIC_MODEL</code>. The first two values come from a GitHub App of your own.</p>
       <ol class="steps">
         <li><strong>Create the GitHub App.</strong> <a href="https://github.com/settings/apps/new?name=maintenance-agent-CHANGE-ME&amp;url=https%3A%2F%2Fgithub.com%2Fthorsten%2Fmaintenance-agent&amp;public=false&amp;webhook_active=false&amp;contents=write&amp;pull_requests=write&amp;issues=write&amp;workflows=write&amp;actions=read&amp;checks=read&amp;statuses=read" target="_blank" rel="noopener">Open GitHub's form with the permissions filled in</a>, change the name (it has to be unique on all of GitHub) and press <em>Create GitHub App</em>. For an organisation, replace <code>github.com/settings/apps/new</code> in the address with <code>github.com/organizations/YOUR-ORG/settings/apps/new</code>. The form asks for these repository permissions: Contents, Pull requests, Issues and Workflows on <em>Read and write</em>, Actions, Checks and Commit statuses on <em>Read-only</em>. The webhook stays switched off.</li>
         <li><strong>Client ID.</strong> The page you land on shows it under <em>About</em>. It starts with <code>Iv</code> and is not the numeric App ID. This is the value of <code>MAINT_APP_CLIENT_ID</code>.</li>
         <li><strong>Private key.</strong> On the same page, under <em>Private keys</em>, press <em>Generate a private key</em>. The browser downloads a <code>.pem</code> file. Its whole content, including the <code>BEGIN</code> and <code>END</code> lines, is the value of <code>MAINT_APP_PRIVATE_KEY</code>.</li>
         <li><strong>Install the app.</strong> In the left menu of the app, choose <em>Install App</em>, then <em>Install</em> next to your account, and pick the repositories the agent may work on. The agent only sees pull requests in repositories the app is installed on.</li>
-        <li><strong>Anthropic API key.</strong> Create one in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic console</a>. It starts with <code>sk-ant-</code>. This is the value of <code>ANTHROPIC_API_KEY</code>. With a Claude Pro or Max subscription instead, run <code>claude setup-token</code>, store its output as the secret <code>CLAUDE_CODE_OAUTH_TOKEN</code> and write <code>claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}</code> in the workflows below instead of the <code>anthropic-api-key</code> line.</li>
-        <li><strong>Store the three values</strong> in the repository that will run the agent, under <em>Settings</em>, <em>Secrets and variables</em>, <em>Actions</em>: the client ID on the tab <em>Variables</em>, the other two on the tab <em>Secrets</em>. Or use the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> from a clone of that repository, then delete the <code>.pem</code> file:</li>
+        <li><strong>Model access.</strong> For direct API access, create a key in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic console</a> and store it as <code>ANTHROPIC_API_KEY</code>. With a Claude Pro or Max subscription instead, run <code>claude setup-token</code> and store its output as <code>CLAUDE_CODE_OAUTH_TOKEN</code>; pass it with the <code>claude-code-oauth-token</code> action input. For a gateway, store its API key as <code>ANTHROPIC_API_KEY</code> or bearer token as <code>ANTHROPIC_AUTH_TOKEN</code>, then set <code>ANTHROPIC_BASE_URL</code> and <code>ANTHROPIC_MODEL</code>. The workflow uses the API-key input only for the API-key path; bearer credentials go in its <code>env</code> block.</li>
+        <li><strong>Store the app values and selected model settings</strong> in the repository that will run the agent, under <em>Settings</em>, <em>Secrets and variables</em>, <em>Actions</em>: the client ID and any gateway URL/model on the tab <em>Variables</em>; the private key and selected model credential on the tab <em>Secrets</em>. Or use the <a href="https://cli.github.com" target="_blank" rel="noopener">GitHub CLI</a> from a clone of that repository, then delete the <code>.pem</code> file:</li>
       </ol>
       <div class="command">
         <pre><code id="setup-command">gh variable set MAINT_APP_CLIENT_ID --body 'Iv23…'
@@ -153,7 +153,7 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
       </details>
 
       <h2 id="setup-gitlab">Set it up on GitLab</h2>
-      <p class="text">In a clone of the project that will run the agent, with <a href="https://gitlab.com/gitlab-org/cli" target="_blank" rel="noopener">glab</a> logged in, one script does the setup. It asks for the model access and whether Renovate should run from this project too, creates a group access token, stores it and the model access as masked CI/CD variables, adds the include of the template to <code>.gitlab-ci.yml</code> and creates the pipeline schedules. To read it first, save it with <code>&gt; setup-gitlab.sh</code> instead of running it:</p>
+      <p class="text">In a clone of the project that will run the agent, with <a href="https://gitlab.com/gitlab-org/cli" target="_blank" rel="noopener">glab</a> logged in, one script does the setup. It asks for direct API access, a Claude subscription token, or a gateway URL, model ID and API-key or bearer credential, and whether Renovate should run from this project too. It creates a group access token, stores credentials as masked and gateway URL/model as ordinary CI/CD variables, adds the include of the template to <code>.gitlab-ci.yml</code> and creates the pipeline schedules. It stops for competing model credentials or scoped overrides. Project-variable discovery does not include every inherited group, schedule or instance variable; check those manually. If group-token creation fails and you paste a fallback token, inspect the group for any token that may have been created despite the failure. To read it first, save it with <code>&gt; setup-gitlab.sh</code> instead of running it:</p>
       <div class="command">
         <pre><code id="gitlab-setup-command">bash &lt;(curl -fsSL https://raw.githubusercontent.com/thorsten/maintenance-agent/v0.12.0/scripts/setup-gitlab.sh)</code></pre>
         <button type="button" class="copy" data-copy="gitlab-setup-command" hidden>Copy</button>
@@ -164,7 +164,7 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
         <summary>Set it up by hand instead</summary>
       <ol class="steps">
         <li><strong>Token.</strong> In the group, under <em>Settings</em>, <em>Access tokens</em>, create a token with the role <em>Developer</em> and the scopes <code>api</code> and <code>write_repository</code>.</li>
-        <li><strong>CI/CD variables</strong> of the project that runs the agent, under <em>Settings</em>, <em>CI/CD</em>, <em>Variables</em>, masked: the token as <code>MAINT_GITLAB_TOKEN</code>, the model access as <code>ANTHROPIC_API_KEY</code> (or <code>CLAUDE_CODE_OAUTH_TOKEN</code>). Optionally <code>MAINT_GROUP</code> with the path of the group, to limit the agent to it.</li>
+        <li><strong>CI/CD variables</strong> of the project that runs the agent, under <em>Settings</em>, <em>CI/CD</em>, <em>Variables</em>: masked <code>MAINT_GITLAB_TOKEN</code> and exactly one masked model credential (<code>ANTHROPIC_API_KEY</code>, <code>ANTHROPIC_AUTH_TOKEN</code> or <code>CLAUDE_CODE_OAUTH_TOKEN</code>). For a gateway, set <code>ANTHROPIC_BASE_URL</code> and <code>ANTHROPIC_MODEL</code> as ordinary variables. Optionally set <code>MAINT_GROUP</code> with the path of the group, to limit the agent to it.</li>
         <li><strong>Include the template</strong> in the <code>.gitlab-ci.yml</code> of that project. It runs the published image of its release, and Renovate with the rules of this project:</li>
       </ol>
       <div class="command">
@@ -185,13 +185,13 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
         <li><strong>Token.</strong> A service account with a personal access token: <em>Code</em> Read &amp; Write, <em>Pull Request Threads</em> Read &amp; Write, <em>Build</em> Read.</li>
         <li><strong>Copy the files</strong> <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/maintenance-agent.yml" target="_blank" rel="noopener"><code>azure/maintenance-agent.yml</code></a> and, for Renovate, <a href="https://github.com/thorsten/maintenance-agent/blob/main/azure/renovate.yml" target="_blank" rel="noopener"><code>azure/renovate.yml</code></a> into a repository. Leave out the second one if Renovate runs elsewhere already.</li>
         <li><strong>Create a pipeline from each</strong> under <em>Pipelines</em>, <em>New pipeline</em>, <em>Existing Azure Pipelines YAML file</em>.</li>
-        <li><strong>Pipeline variables</strong>, secret: the token as <code>MAINT_AZURE_PAT</code> in both, <code>ANTHROPIC_API_KEY</code> in the agent's pipeline. Optionally, not secret: <code>AZURE_DEVOPS_PROJECT</code> to limit the agent to one project, <code>RENOVATE_AUTODISCOVER_FILTER</code> for Renovate.</li>
+        <li><strong>Pipeline variables</strong>, secret: the token as <code>MAINT_AZURE_PAT</code> in both, and one model credential (<code>ANTHROPIC_API_KEY</code> or <code>ANTHROPIC_AUTH_TOKEN</code>) in the agent's pipeline. For a gateway, optionally set <code>ANTHROPIC_BASE_URL</code> and <code>ANTHROPIC_MODEL</code> as non-secret variables. Also optional: <code>AZURE_DEVOPS_PROJECT</code> to limit the agent to one project, <code>RENOVATE_AUTODISCOVER_FILTER</code> for Renovate.</li>
         <li><strong>First run.</strong> Run the agent's pipeline by hand. Without <code>MAINT_MODE</code> it only lists the pull requests it would process; then add the pipeline variable <code>MAINT_MODE</code>, not secret, with <code>dry-run</code>, later <code>live</code>. Both pipelines also run every night: Renovate at 01:17, the agent at 04:17 (UTC).</li>
       </ol>
       <p class="text">The pipeline files name the image of a release. To update, raise the version in your copy.</p>
 
       <h2>Try it</h2>
-      <p class="text">On GitHub there is nothing to clone or install. One step in a workflow of your own creates the token of your GitHub App and runs the agent in the published image. The three values it needs are the ones from the <a href="#setup">setup</a> above. Start with <code>list-only</code>: it shows which pull requests would be processed, starts no agent and costs nothing:</p>
+      <p class="text">On GitHub there is nothing to clone or install. One step in a workflow of your own creates the token of your GitHub App and runs the agent in the published image. The app values and one model credential are required; a gateway also needs its URL and model ID. See the <a href="#setup">setup</a> above. Start with <code>list-only</code>: it shows which pull requests would be processed, starts no agent and costs nothing:</p>
       <div class="command">
         <pre><code id="action-list-command">- uses: thorsten/maintenance-agent@v0.12.0
   with:
@@ -239,8 +239,10 @@ gh secret set ANTHROPIC_API_KEY</code></pre>
 
       <h2>What you should know</h2>
       <p class="text">The agent installs packages and runs their scripts, so its pipeline must not see deploy or production secrets. The platform token is kept out of the agent process. By default agent and pipeline still share one container; with one setting the agent runs in a container of its own that gets the pull request's working copy and the model access, nothing else. A review of every pull request stays mandatory.</p>
-      <p class="text">The GitHub adapter runs against the real platform. The GitLab and Azure DevOps adapters, their pipeline files and the GitLab setup script have been checked against sample API responses and the platforms' documentation, not yet against the platforms themselves: do the first run with <code>MAINT_MODE</code> unset. Every run reports its cost per pull request.</p>
-      <p class="text">To see all open update pull requests in the macOS menu bar, use <a href="https://thorsten.github.io/maintenance-watcher/" target="_blank" rel="noopener">Maintenance Watcher</a>. It recognises the pull requests the agent worked on by their label and shows the result, duration and cost of the run.</p>
+      <p class="text">A gateway and its upstream provider receive the prompts, failed CI output and repository data Claude Code sends. Use only a deployment whose retention and access controls you trust. An Anthropic-compatible API shape does not guarantee tool-use compatibility; test the exact model and gateway with a dry run. The reported Claude Code cost is an estimate and can differ from gateway pricing and invoices; this project does not retrieve gateway spend, so check the gateway's own records. To roll back, unset <code>ANTHROPIC_BASE_URL</code> and <code>ANTHROPIC_MODEL</code> and restore your prior credential. Review and remove gateway secrets manually only when no longer used.</p>
+      <p class="text">For an authorized gateway check, target one suitable PR with <code>--dry-run --max-prs 1 --pr 'owner/repo#123'</code>. Confirm a real tool-use round trip and report, then inspect gateway logs for the selected model without exposing credentials. Record the gateway/model IDs and Claude Code version (and use <code>bin/run.sh --version</code> for the orchestrator version). A dry run makes a real model request and may incur cost, but the orchestrator will not push, comment or label. Report failures and any combination you did not verify.</p>
+      <p class="text">The GitHub adapter runs against the real platform. The GitLab and Azure DevOps adapters, their pipeline files and the GitLab setup script have been checked against sample API responses and the platforms' documentation, not yet against the platforms themselves: do the first run with <code>MAINT_MODE</code> unset. Every run reports an estimated CLI cost per pull request.</p>
+      <p class="text">To see all open update pull requests in the macOS menu bar, use <a href="https://thorsten.github.io/maintenance-watcher/" target="_blank" rel="noopener">Maintenance Watcher</a>. It recognises the pull requests the agent worked on by their label and shows the result, duration and estimated CLI cost of the run.</p>
       <p class="text">This website sets no cookies, loads nothing from other servers and does not track you. Details are in the <a href="legal.html#privacy">privacy information</a>.</p>
     </main>
     <footer>
